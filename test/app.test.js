@@ -58,14 +58,12 @@ def build(p):
   for (const expected of ['Loose is 2 separate pieces', 'A and B overlap', 'Fin is 0.40 mm', 'Arm hits Stop']) assert.match(bad, new RegExp(expected));
 });
 
-test('one plate per color separates parts that differ in color or filament', cad, async () => {
-  const ids = async () => (await app.call('POST /api/designs/:id/layout', 'hinged-box', {})).layout.map((p) => p.map((i) => i.id).sort());
-  assert.deepEqual(await ids(), [['base', 'lid', 'pin']]);
-  await app.call('PUT /api/designs/:id/print', 'hinged-box', { plates: 'color' });
-  assert.deepEqual(await ids(), [['base'], ['lid'], ['pin']]);
-  await app.call('PUT /api/designs/:id/print', 'wall-shelf', { plates: 'color' });
-  const shelf = (await app.call('POST /api/designs/:id/layout', 'wall-shelf', {})).layout;
-  assert.deepEqual(shelf.map((p) => p.map((i) => i.id).sort()), [['bracket1', 'bracket2']]);   // the wooden board isn't printed
+test('parts that differ in color get their own plates unless the user puts them together', cad, async () => {
+  const ids = async (id) => (await app.call('POST /api/designs/:id/layout', id, {})).layout.map((p) => p.map((i) => i.id).sort());
+  assert.deepEqual(await ids('hinged-box'), [['base'], ['lid'], ['pin']]);
+  assert.deepEqual(await ids('wall-shelf'), [['bracket1', 'bracket2']]);   // same color; the wooden board isn't printed
+  await app.call('PUT /api/designs/:id/print', 'hinged-box', { plates: 'one' });
+  assert.deepEqual(await ids('hinged-box'), [['base', 'lid', 'pin']]);
 });
 
 test('stress estimate matches beam theory', cad, async () => {

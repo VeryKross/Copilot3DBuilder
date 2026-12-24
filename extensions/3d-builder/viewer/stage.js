@@ -242,6 +242,21 @@ export class Stage {
     return box.isEmpty() ? this.bounds.clone() : box;
   }
 
+  /** Fade every part but one, so its hidden faces can be seen and clicked. Null shows them all. */
+  isolate(id) {
+    for (const p of this.parts.values()) {
+      const m = p.mesh.material;
+      p.faded = !!id && p.id !== id;
+      m.transparent = p.faded;
+      m.opacity = p.faded ? 0.1 : 1;
+      m.depthWrite = !p.faded;
+      m.needsUpdate = true;
+      p.mesh.castShadow = !p.faded;
+      p.lines.material.opacity = p.faded ? 0.12 : 0.55;
+    }
+    this.invalidate();
+  }
+
   // ---------- section ----------
 
   setSection(section) { this.section = section; this.applySection(); this.invalidate(); }
@@ -283,7 +298,7 @@ export class Stage {
   }
 
   pick(x, y) {
-    const meshes = [...this.parts.values()].filter((p) => p.node.visible).map((p) => p.mesh);
+    const meshes = [...this.parts.values()].filter((p) => p.node.visible && !p.faded).map((p) => p.mesh);
     const hit = this.aim(x, y).intersectObjects(meshes, false)
       .find((h) => !this.section || this.plane.distanceToPoint(h.point) > -1e-4);
     if (!hit) return null;

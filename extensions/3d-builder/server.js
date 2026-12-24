@@ -188,6 +188,9 @@ export async function startServer({ designs, port = 0 }) {
     return printers.find((p) => p.id === saved) || printers.find((p) => p.current) || printers[0];
   }
 
+  /** One plate per color unless the user chose otherwise: most printers purge filament at every swap. */
+  const splits = (settings) => settings.plates !== 'one';
+
   /** Where every part goes, with its chosen filament, for one of the two plate arrangements. */
   async function plan(id, { v, byColor, formats = [], paper }) {
     const settings = await readJson(path.join(designDir(id), 'print.json'), {});
@@ -197,7 +200,7 @@ export async function startServer({ designs, port = 0 }) {
     const chosen = settings.filaments?.[printer.id] || {};
     const parts = new Map(model.parts.filter((p) => p.make === 'print')
       .map((p) => [p.id, { id: p.id, name: p.name, color: p.color, size: p.print.size, filament: chosen[p.id] || chosen['*'] || printer.filament }]));
-    const split = byColor ?? settings.plates === 'color';
+    const split = byColor ?? splits(settings);
     const keys = split ? Object.fromEntries([...parts.values()].map((p) => [p.id, `${p.color}|${p.filament}`])) : null;
     const out = await cad.call('export', { ...src, out_dir: path.join(designDir(id), 'exports'), name: v ? `${id}-v${v}` : id,
       bed: printer.bed, formats, keys, paper: paper === 'a4' ? 'a4' : 'letter' });
@@ -226,7 +229,7 @@ export async function startServer({ designs, port = 0 }) {
 
   async function estimate(id, body) {
     const settings = await readJson(path.join(designDir(id), 'print.json'), {});
-    const byColor = settings.plates === 'color';
+    const byColor = splits(settings);
     const mine = await toProject(id, body, { slice: true, byColor });
     const colors = new Set(mine.plates.flatMap((p) => p.used.map((u) => `${u.color}|${u.filament}`)));
     const other = colors.size > 1 ? await toProject(id, body, { slice: true, byColor: !byColor }).catch(() => null) : null;
@@ -366,7 +369,7 @@ export async function startServer({ designs, port = 0 }) {
     'POST /api/designs/:id/open': async (id, body) => {
       if (body.slicer === 'bambu') {
         const settings = await readJson(path.join(designDir(id), 'print.json'), {});
-        const { saveTo } = await toProject(id, body, { slice: false, byColor: settings.plates === 'color', save: true });
+        const { saveTo } = await toProject(id, body, { slice: false, byColor: splits(settings), save: true });
         if (!body.dryRun) openIn('bambu', saveTo);
         return { opened: 'Bambu Studio', file: saveTo };
       }

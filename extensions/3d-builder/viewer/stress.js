@@ -1,5 +1,5 @@
 // Stress tests: choose what's held and what's pushed, then see a heat map.
-import { THREE, app, api, at, busy, fill, h, num, oops, segment, slider, stage } from './shared.js';
+import { THREE, app, api, at, busy, h, num, oops, segment, slider, stage, toast } from './shared.js';
 import { floats, uints } from './stage.js';
 
 const test = { part: null, held: [], pushed: [], mode: 'held', kg: 2, direction: 'down', result: null, bend: 1 };
@@ -14,14 +14,33 @@ const ramp = (t, out) => {
 };
 const partOf = () => stage.parts.get(test.part);
 
-export function enterStress(render) { rerender = render; draw(); }
+export function enterStress(render) {
+  rerender = render;
+  const p = partOf();
+  if (!p) Object.assign(test, { part: null, held: [], pushed: [] });
+  else for (const kind of ['held', 'pushed']) test[kind] = test[kind].map((f) => match(p, f.point));   // faces are renumbered when sizes change
+  draw();
+}
 export function leaveStress() {
   clearMarks();
   clearHeat();
+  stage.isolate(null);
   test.result = null;
 }
-export function resetStress() { leaveStress(); Object.assign(test, { part: null, held: [], pushed: [], mode: 'held' }); }
+export function resetStress() { leaveStress(); choosePart(null); }
 
+function choosePart(id) {
+  clearHeat();
+  Object.assign(test, { part: id, held: [], pushed: [], mode: 'held', result: null });
+  if (id) stage.parts.get(id).node.visible = true;
+}
+
+/** The face nearest a point on a part. */
+function match(p, point) {
+  const { faces } = p.data.mesh, hit = p.geometry.boundsTree.closestPointToPoint(new THREE.Vector3(...point));
+  const face = faces.findIndex((f) => hit.faceIndex * 3 >= f.start && hit.faceIndex * 3 < f.start + f.count);
+  return { face, point, normal: faces[face].normal };
+}
 function clearMarks() { for (const m of marks) { m.removeFromParent(); m.geometry.dispose(); m.material.dispose(); } marks = []; }
 function clearHeat() {
   if (!heat) return;
@@ -37,6 +56,7 @@ function clearHeat() {
 function draw() {
   clearMarks();
   const p = partOf();
+  stage.isolate(test.part);
   if (p && !heat) for (const kind of ['held', 'pushed']) for (const f of test[kind]) {
     const info = p.data.mesh.faces[f.face], g = new THREE.BufferGeometry();
     g.setAttribute('position', p.geometry.getAttribute('position'));
@@ -55,7 +75,7 @@ export function clickStress(hit) {
   if (!hit) return;
   clearHeat();
   test.result = null;
-  if (test.part !== hit.part.id) Object.assign(test, { part: hit.part.id, held: [], pushed: [] });
+  if (!test.part) { const { mode } = test; choosePart(hit.part.id); test.mode = mode; }
   const other = test.mode === 'held' ? 'pushed' : 'held';
   test[other] = test[other].filter((f) => f.face !== hit.face);
   const had = test[test.mode].length;
@@ -67,35 +87,50 @@ export function clickStress(hit) {
 
 /** Load a test written into the design, matching its points to faces. */
 function preset(t) {
-  const p = stage.parts.get(t.part), faces = p.data.mesh.faces;
-  const ray = (pt) => {
-    const target = new THREE.Vector3(...pt), hit = p.geometry.boundsTree.closestPointToPoint(target);
-    const face = faces.findIndex((f) => hit.faceIndex * 3 >= f.start && hit.faceIndex * 3 < f.start + f.count);
-    return { face, point: pt, normal: faces[face].normal };
-  };
   leaveStress();
+  choosePart(t.part);
+  const p = partOf();
   const dir = Object.entries(DIRECTIONS).find(([, v]) => v.every((x, i) => Math.abs(x - t.direction[i]) < 1e-6))?.[0] ?? t.direction;
-  Object.assign(test, { part: t.part, held: t.held.map(ray), pushed: t.pushed.map(ray), kg: t.kg, direction: dir });
+  Object.assign(test, { held: t.held.map((q) => match(p, q)), pushed: t.pushed.map((q) => match(p, q)), kg: t.kg, direction: dir });
   draw();
   rerender();
 }
 
+/** What still has to be chosen, in order: [what, how to do it, which mode it needs]. */
+const missing = () => [
+  !test.part && ['part', 'Click a face on the part you want to test.', 'held'],
+  !test.held.length && ['held', 'Click the faces that stay still, such as where it is screwed down or rests.', 'held'],
+  !test.pushed.length && ['pushed', 'Click the faces the weight pushes on.', 'pushed'],
+  !(test.kg > 0) && ['weight', 'Enter a weight above 0 kg.', test.mode],
+].filter(Boolean);
+
 export function stressOptions() {
-  const kg = h('input', { type: 'number', min: '0.01', step: 'any', value: `${test.kg}`, 'aria-label': 'Weight in kg', oninput: () => { test.kg = kg.valueAsNumber || 0; } });
+  const kg = h('input', { type: 'number', min: '0.01', step: 'any', value: `${test.kg}`, 'aria-label': 'Weight in kg', onchange: () => { test.kg = kg.valueAsNumber || 0; rerender(); } });
   const dir = h('select', { 'aria-label': 'Push direction', onchange: () => { test.direction = dir.value; } },
     typeof test.direction !== 'string' && h('option', { value: '', selected: true }, 'As designed'),
     [['down', 'Down'], ['up', 'Up'], ['left', 'Left'], ['right', 'Right'], ['front', 'To front'], ['back', 'To back']]
       .map(([k, t]) => h('option', { value: k, selected: k === test.direction }, t)));
-  const tip = test.mode === 'held' ? 'Click the faces that are fixed in place.' : 'Click the faces the weight pushes on.';
+  const part = h('select', { 'aria-label': 'Part to test', onchange: () => { choosePart(part.value || null); draw(); rerender(); } },
+    h('option', { value: '', selected: !test.part }, 'Choose a part'),
+    [...stage.parts.values()].map((p) => h('option', { value: p.id, selected: p.id === test.part }, p.data.name)));
+  const [next] = missing();
+  const tip = next ? next[1] : test.mode === 'held' ? 'Ready. Click more held faces, or run the test.' : 'Ready. Click more pushed faces, or run the test.';
   return [
+    h('label', {}, 'Test', part),
     segment('Choosing', [['held', `Held (${test.held.length})`], ['pushed', `Pushed (${test.pushed.length})`]], test.mode, (k) => { test.mode = k; rerender(); }),
     h('label', {}, kg, 'kg'), dir,
-    h('button', { class: 'primary', disabled: !test.held.length || !test.pushed.length, onclick: (e) => busy(e.target, 'Working…', run) }, 'Run test'),
-    test.result ? slider('Bend shown', 0, 1, 0.01, test.bend, (v) => (v ? `×${num(v * heat.most, 0)}` : 'none'), (v) => { test.bend = v; bend(); }) : h('span', {}, tip),
+    h('button', { class: 'primary', onclick: (e) => {
+      const [need] = missing();
+      if (!need) return busy(e.target, 'Working…', run);
+      test.mode = need[2];
+      rerender();
+      toast(need[1]);
+    } }, 'Run test'),
+    test.result ? slider('Bend shown', 0, 1, 0.01, test.bend, (v) => (v ? `×${num(v * heat.most, 0)}` : 'none'), (v) => { test.bend = v; bend(); }) : h('span', { class: 'tip', role: 'status' }, tip),
   ];
 }
-
 async function run() {
+  if (!partOf()) return;
   const direction = typeof test.direction === 'string' ? DIRECTIONS[test.direction] : test.direction;
   const ask = (f) => ({ point: f.point, normal: f.normal });
   const r = await api('POST', at('/stress'), { v: app.version, part: test.part, held: test.held.map(ask), pushed: test.pushed.map(ask), kg: test.kg, direction });
@@ -150,6 +185,17 @@ export function stressPanel() {
         h('dt', {}, 'Peak stress'), h('dd', {}, `${num(r.peak)} MPa`), h('dt', {}, `Typical ${r.material} limit`), h('dd', {}, `${r.strength} MPa`),
         h('dt', {}, 'Safety margin'), h('dd', {}, r.factor > 50 ? 'over 50×' : `${num(r.factor)}×`), h('dt', {}, 'Bends by'), h('dd', {}, r.bend < 0.01 ? 'under 0.01 mm' : mmText(r.bend))),
       h('p', {}, 'Assumes a solid part, a steady load and typical strength between layers. It ignores infill, joints, tipping and impacts, so test anything that matters for real.')]
-      : h('p', {}, 'Choose the held faces and the pushed faces, set a weight, then run the test.')];
+      : [checklist(), h('p', {}, 'A test covers one part at a time, so the others fade out. To test a different one, change the part next to Test.')]];
+}
+function checklist() {
+  const faces = (list) => `${list.length} ${list.length === 1 ? 'face' : 'faces'}`;
+  const rows = [
+    [!!test.part, 'Part', partOf()?.data.name ?? 'click one to start'],
+    [test.held.length > 0, 'Held still', test.held.length ? faces(test.held) : 'none yet'],
+    [test.pushed.length > 0, 'Pushed on', test.pushed.length ? faces(test.pushed) : 'none yet'],
+    [test.kg > 0, 'Weight', test.kg > 0 ? `${num(test.kg, 2)} kg` : 'not set'],
+  ];
+  return h('div', {}, rows.map(([done, name, value]) => h('div', { class: `check ${done ? 'pass' : 'todo'}` },
+    h('span', { role: 'img', 'aria-label': done ? 'Done' : 'Still needed' }, done ? '✓' : '○'), h('b', {}, `${name}: ${value}`))));
 }
 const mmText = (v) => `${num(v, 2)} mm`;

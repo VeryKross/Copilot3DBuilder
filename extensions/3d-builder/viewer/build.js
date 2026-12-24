@@ -94,7 +94,8 @@ function filamentPicker(id, label, value, standard, change) {
 function printPanel() {
   const { printers, tools, slicers } = app.setup, chosen = app.state.print.filaments?.[app.printer] || {};
   const again = async () => { try { await showBeds(); } catch (e) { oops(e); } redraw(); };
-  const colors = new Set(printed().map((p) => p.color)).size;
+  // Same color in a different filament still means a swap.
+  const spools = new Set(printed().map((p) => `${p.color}|${chosen[p.id] || chosen['*'] || ''}`)).size;
   const printer = h('select', { id: 'printer', onchange: async () => { await save({ printer: printer.value }).catch(oops); view.filaments = null; await again(); } },
     printers.map((p) => h('option', { value: p.id, selected: p.id === app.printer }, `${p.name} (${p.bed.map((v) => num(v, 0)).join(' × ')} mm)`)));
   if (tools.bambu && !view.filaments) {
@@ -107,9 +108,10 @@ function printPanel() {
   return [
     h('h2', {}, h('label', { for: 'printer' }, 'Printer')), h('div', { class: 'stack' }, printer),
     h('h2', {}, 'Plates'),
-    segment('Plates', [['one', 'All together'], ['color', 'One per color']], app.state.print.plates || 'one', async (k) => { await save({ plates: k }).catch(oops); await again(); }),
-    h('p', {}, app.state.print.plates === 'color' ? `${view.layout.layout.length} plates, each printed without color changes.`
-      : colors > 1 ? `${colors} colors on one plate. The printer swaps filament on nearly every layer, which wastes time and plastic.` : 'Everything is one color, so one plate is fine.'),
+    segment('Plates', [['color', 'One per color'], ['one', 'All together']], view.layout.split ? 'color' : 'one', async (k) => { await save({ plates: k }).catch(oops); await again(); }),
+    h('p', {}, spools < 2 && view.layout.layout.length < 2 ? 'Everything prints on one plate.'
+      : view.layout.split ? `${view.layout.layout.length} plates, each printed without color changes.`
+      : spools > 1 ? `${spools} filaments share a plate. That suits a multi-tool printer. With a single nozzle, it swaps filament on nearly every layer, which wastes time and plastic.` : 'Everything is one color, so there are no swaps to avoid.'),
     h('h2', {}, 'Filament'),
     ready ? h('div', { class: 'stack' }, filamentPicker('filament', 'Filament for every part', chosen['*'] || view.filaments.standard, null, choose('*')))
       : h('p', {}, tools.bambu ? 'Reading your filaments from Bambu Studio…' : 'Install Bambu Studio to choose filaments and estimate prints.'),

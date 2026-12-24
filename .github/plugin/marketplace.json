@@ -1,6 +1,6 @@
 {
   "name": "copilot-3d-builder",
-  "metadata": { "description": "3D design workbench for GitHub Copilot.", "version": "0.1.0" },
+  "metadata": { "description": "3D design workbench for GitHub Copilot.", "version": "0.1.1" },
   "owner": { "name": "Ken Ross", "url": "https://github.com/VeryKross" },
   "plugins": [
     {

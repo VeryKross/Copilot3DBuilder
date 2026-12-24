@@ -9,7 +9,7 @@ It runs on your own PC inside the GitHub Copilot app. Models are built with Free
 - **Design:** Copilot writes models with named sizes you can drag. Measure, slice through, pull apart, edit by hand, or click a spot and leave a note for Copilot to act on.
 - **Import:** drop in a STEP, STL, 3MF, OBJ, SVG or DXF file.
 - **Test:** see a stress heat map, or try it with simulated physics: open the lid, drop in marbles, tilt the table.
-- **Print:** choose from the filaments in your own Bambu Studio, and split a multicolor design into **one plate per color**. For the example box that means 1 h 49 min and 56 g, instead of 4 h 47 min and 100 g on a single plate.
+- **Print:** choose from the filaments in your own Bambu Studio. Multicolor designs get **one plate per color** by default, so the printer never stops to swap filament. For the example box on a Bambu Lab P1P that means 1 h 36 min and 56 g, instead of 4 h 10 min and 99 g on a single plate. Have a multi-tool printer? Choose **All together**.
 - **Build:** follow animated assembly steps, or print full-size paper templates for wood and cardboard.
 - **Automatic checks:** gaps, overlaps, printer fit, thin walls, overhangs and hinge movement.
 
@@ -73,6 +73,7 @@ Designs are saved in a `designs` folder in your project, or in `Documents\3D Bui
 | "FreeCAD isn't installed" | Install it, then choose **Try again**. If it's somewhere unusual, set the `FREECAD_PYTHON` environment variable to the full path of `python.exe` in its `bin` folder. |
 | No filaments listed | Open Bambu Studio once and finish its setup so it knows your printer. |
 | Bambu Studio is somewhere unusual | Set `BAMBU_STUDIO` to the full path of `bambu-studio.exe`. |
+| "Could not launch" or "denied" the first time | Copilot needs your approval to start the extension. Approve it, then ask Copilot to "reload extensions", or start a new session. |
 | The canvas isn't offered | Start a new session, and check that `copilot plugin list` shows `3d-builder` without `[disabled]`. |
 | A size "doesn't work for this shape" | That combination isn't possible, such as a corner rounder than the wall allows. Ask Copilot to extend the range. |
 

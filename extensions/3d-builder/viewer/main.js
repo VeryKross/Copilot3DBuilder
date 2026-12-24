@@ -43,7 +43,7 @@ function show(model) {
   leaveStress();
   forgetBuild();
   stage.setModel(model);
-  enterStress(refreshStress);
+  if (app.active === 'stress') enterStress(refreshStress);
   document.title = `${model.meta.title || app.id} · 3D Builder`;
   runChecks();
 }

@@ -43,7 +43,7 @@ If a note is ambiguous, make the likely change and say how you read it.
 - **Walls:** 1.2 mm at least, 2 to 3 mm for anything handled. Multiples of 0.4 mm suit a standard nozzle.
 - **Supports:** set `print_rot` so overhangs stay within 45 degrees. Brace anything that sticks out with a 45-degree web. Chamfer edges on the bed and fillet inside corners that carry load.
 - **Strength:** layers pull apart easily. Turn parts so the load runs along the layers.
-- **Color:** the canvas can print one plate per color, which avoids filament swaps. So make differently colored areas separate parts where that's practical, rather than one part in several colors.
+- **Color:** the canvas prints one plate per color by default, which avoids filament swaps. So make differently colored areas separate parts where that's practical, rather than one part in several colors.
 - **Size:** split anything larger than the printer bed, with pins or tabs to line the pieces up.
 - **Wood and sheet:** use `make="cut"` with real board thicknesses. The canvas makes a cut list and full-size paper templates.
 
