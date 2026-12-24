@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "initialization": "module",
+  "canvases": [
+    {
+      "id": "3d-builder",
+      "displayName": "3D Builder",
+      "description": "Design, test and print 3D parts. Shows parametric models with stress tests, physics, assembly steps and print plates.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "design": { "type": "string", "description": "Design to open, by folder name. Omit to open the first one." },
+          "folder": { "type": "string", "description": "Absolute path of the folder that holds designs. Omit to use 'designs' in the current project, or Documents/3D Builder in a chat without one." }
+        }
+      },
+      "actions": [
+        { "name": "list_designs", "description": "List designs, bundled examples, the designs folder, and whether FreeCAD and Bambu Studio were found." },
+        {
+          "name": "create_design",
+          "description": "Create a design folder with a starter design.py, or a copy of an example, and show it. Returns the file to edit.",
+          "inputSchema": { "type": "object", "properties": { "name": { "type": "string" }, "example": { "type": "string", "description": "Example to copy, from list_designs." } }, "required": ["name"] }
+        },
+        {
+          "name": "show_design",
+          "description": "Show a design in the open canvas.",
+          "inputSchema": { "type": "object", "properties": { "design": { "type": "string" } }, "required": ["design"] }
+        },
+        {
+          "name": "get_design",
+          "description": "Read a design's sizes, parts, open change notes (with image paths), hand edits, versions and print settings.",
+          "inputSchema": { "type": "object", "properties": { "design": { "type": "string" } }, "required": ["design"] }
+        },
+        {
+          "name": "check_design",
+          "description": "Build a design and check it: watertight parts, printer fit, overlaps, joint movement, thin walls, overhangs.",
+          "inputSchema": { "type": "object", "properties": { "design": { "type": "string" } }, "required": ["design"] }
+        },
+        {
+          "name": "look",
+          "description": "Save a picture of a design from the open canvas and return its path, so you can view it. Look from several angles before saying a design is done.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "design": { "type": "string" },
+              "view": { "type": "string", "enum": ["iso", "back", "front", "right", "top", "bottom"] },
+              "explode": { "type": "number", "description": "0 is assembled, 1 is fully apart." },
+              "section": { "type": "string", "enum": ["x", "y", "z"], "description": "Cut the design in half along this axis." },
+              "joints": { "type": "object", "description": "Joint positions by joint name, in degrees or mm." }
+            },
+            "required": ["design"]
+          }
+        },
+        {
+          "name": "stress_test",
+          "description": "Estimate stress in one part under a steady load. Returns peak stress in MPa, safety margin and bending in mm.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "design": { "type": "string" },
+              "part": { "type": "string", "description": "Part id." },
+              "held": { "type": "array", "items": { "type": "array", "items": { "type": "number" } }, "description": "Points [x, y, z] in mm on the faces that are fixed." },
+              "pushed": { "type": "array", "items": { "type": "array", "items": { "type": "number" } }, "description": "Points [x, y, z] in mm on the loaded faces." },
+              "kg": { "type": "number" },
+              "direction": { "type": "array", "items": { "type": "number" }, "description": "Push direction [x, y, z]. Defaults to down." }
+            },
+            "required": ["design", "part", "held", "pushed", "kg"]
+          }
+        },
+        {
+          "name": "estimate_print",
+          "description": "Slice with Bambu Studio and compare one plate per color with everything on one plate.",
+          "inputSchema": { "type": "object", "properties": { "design": { "type": "string" } }, "required": ["design"] }
+        },
+        {
+          "name": "save_version",
+          "description": "Save the current state of a design as a new version.",
+          "inputSchema": { "type": "object", "properties": { "design": { "type": "string" }, "note": { "type": "string" } }, "required": ["design", "note"] }
+        },
+        {
+          "name": "finish_note",
+          "description": "Mark a change note as done, with a short reply saying what changed.",
+          "inputSchema": { "type": "object", "properties": { "design": { "type": "string" }, "note": { "type": "integer", "description": "Note id." }, "reply": { "type": "string" } }, "required": ["design", "note", "reply"] }
+        },
+        {
+          "name": "export_files",
+          "description": "Write files to the design's exports folder and return their paths.",
+          "inputSchema": { "type": "object", "properties": { "design": { "type": "string" }, "formats": { "type": "array", "items": { "type": "string", "enum": ["3mf", "stl", "step", "pdf"] } } }, "required": ["design", "formats"] }
+        }
+      ]
+    }
+  ]
+}

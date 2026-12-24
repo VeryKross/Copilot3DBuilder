@@ -1,0 +1,54 @@
+---
+name: 3d-builder
+description: Design physical objects in 3D and get them ready to print or build, using the 3D Builder canvas and FreeCAD. Use when the user wants to design, change, test, print or export a 3D part, enclosure, bracket, box, hinge, gear, stand, toy or piece of furniture; import a STEP, STL, 3MF, OBJ, SVG or DXF file; run a stress test; split a print by color for Bambu Studio; or apply change notes from the canvas.
+---
+
+# 3D Builder
+
+Each design is a folder holding `design.py`, a short Python file with named sizes. The canvas builds it with FreeCAD and shows it live. You write the file; the user looks, measures, tests, leaves notes and prints.
+
+Read `kit.md` in this skill's folder before writing or changing a `design.py`. It lists every helper and the rules that keep a design valid.
+
+## Start
+
+1. Open the canvas: `open_canvas` with `canvasId: "3d-builder"`. Designs go in `designs` in the current project, or `Documents/3D Builder` in a chat without one.
+2. Call `list_designs`. If `tools.freecad` is false, nothing can be built. Tell the user to install it (`winget install FreeCAD.FreeCAD` on Windows, or freecad.org) and stop there. Bambu Studio is only needed for filament choice and print estimates.
+
+## Make something new
+
+1. **Settle what matters.** You need its purpose, the sizes it must fit, and how it will be made. Ask only about what would change the design, all at once. Otherwise pick sensible values and say what you picked.
+2. **Create it** with `create_design`, starting from an example when one is close, then edit the returned file. The canvas reloads by itself.
+3. **Check it** with `check_design`. Fix every `fail`. Fix each `warn` or tell the user why it's acceptable.
+4. **Look at it.** Call `look` from at least `iso`, `back` and one `section`, and view the pictures. If parts move, look with joints part-way. Checks can't tell you that something is ugly, on the wrong side or missing.
+5. **Test it** with `stress_test` if anything carries weight.
+6. **Save it** with `save_version`, then tell the user what you made, the sizes you chose and what to try.
+
+Don't call a design finished until the checks pass and you have looked at it.
+
+## Apply change notes
+
+When the user says "apply my notes":
+
+1. `get_design` returns `openNotes`. Each has the text, the part, face and point in mm, and an image with the spot marked. View the image.
+2. Change `design.py`. Prefer adjusting or adding a named size over a fixed number.
+3. Check, look, `save_version`, then `finish_note` for each with one sentence saying what changed.
+
+If a note is ambiguous, make the likely change and say how you read it.
+
+`handEdits` are changes the user made in the canvas. They replay on top of `design.py`, so don't duplicate them. Fold them into the file only if asked, then remove them there.
+
+## Design so it prints well
+
+- **Fit:** leave 0.2 to 0.3 mm between parts that move or slot together, 0.1 mm for a press fit. Holes print slightly small. Make the clearance a named size so it can be tuned.
+- **Walls:** 1.2 mm at least, 2 to 3 mm for anything handled. Multiples of 0.4 mm suit a standard nozzle.
+- **Supports:** set `print_rot` so overhangs stay within 45 degrees. Brace anything that sticks out with a 45-degree web. Chamfer edges on the bed and fillet inside corners that carry load.
+- **Strength:** layers pull apart easily. Turn parts so the load runs along the layers.
+- **Color:** the canvas can print one plate per color, which avoids filament swaps. So make differently colored areas separate parts where that's practical, rather than one part in several colors.
+- **Size:** split anything larger than the printer bed, with pins or tabs to line the pieces up.
+- **Wood and sheet:** use `make="cut"` with real board thicknesses. The canvas makes a cut list and full-size paper templates.
+
+## Be straight about limits
+
+- Stress results are estimates for one solid part under a steady load. They ignore infill, joints, tipping and impacts. Say so, and tell the user to test anything that holds weight or protects someone.
+- Imported meshes become editable shapes but lose their design history.
+- Don't design weapons or weapon parts, and don't recreate copyrighted characters. Offer an original idea instead.

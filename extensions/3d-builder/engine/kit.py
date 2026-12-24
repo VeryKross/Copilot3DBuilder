@@ -1,0 +1,261 @@
+"""What a design.py uses to describe an object. Units are millimetres and degrees; Z is up."""
+import colorsys
+import math
+import os
+from dataclasses import dataclass, field
+
+import FreeCAD
+import Part as _Part
+
+V = FreeCAD.Vector
+
+
+@dataclass
+class Param:
+    key: str
+    label: str
+    value: float
+    min: float
+    max: float
+    step: float = 1
+    unit: str = "mm"
+    group: str = "Overall"
+    help: str = ""
+
+
+@dataclass
+class Part:
+    """One body, positioned where it sits in the assembled object.
+
+    explode    offset in mm at full explode
+    print_rot  (axis, degrees) that puts the part in its print orientation
+    hulls      convex shapes for physics; omit to decompose the mesh automatically
+    make       'print', 'cut' (from sheet or board) or 'buy'
+    """
+    id: str
+    name: str
+    shape: object
+    color: str = "#8aa0b8"
+    material: str = "PLA"
+    explode: tuple = (0, 0, 0)
+    print_rot: tuple = ((1, 0, 0), 0)
+    hulls: list = None
+    notes: str = ""
+    make: str = "print"
+
+
+@dataclass
+class Joint:
+    """kind: 'revolute' or 'slider' moves part b relative to a; 'fixed' locks b to a."""
+    kind: str
+    a: str
+    b: str
+    name: str = ""
+    anchor: tuple = (0, 0, 0)
+    axis: tuple = (0, 0, 1)
+    min: float = 0
+    max: float = 0
+    friction: float = 0.02
+
+
+@dataclass
+class Step:
+    """One assembly step. parts slide in from their explode offset, or from come_from if given."""
+    title: str
+    text: str = ""
+    parts: list = field(default_factory=list)
+    come_from: tuple = None
+
+
+@dataclass
+class Supply:
+    name: str
+    quantity: str = ""
+    note: str = ""
+
+
+@dataclass
+class Load:
+    """A stress test. held and pushed are points on the faces that are fixed and loaded."""
+    name: str
+    part: str
+    held: list
+    pushed: list
+    kg: float
+    direction: tuple = (0, 0, -1)
+
+
+@dataclass
+class Design:
+    parts: list
+    joints: list = field(default_factory=list)
+    steps: list = field(default_factory=list)
+    supplies: list = field(default_factory=list)
+    tests: list = field(default_factory=list)
+
+
+def box(x0, y0, z0, x1, y1, z1):
+    return _Part.makeBox(x1 - x0, y1 - y0, z1 - z0, V(x0, y0, z0))
+
+
+def rounded_box(w, d, h, r, z=0):
+    """Box centred on X/Y with rounded vertical corners, sitting at height z."""
+    b = box(-w / 2, -d / 2, z, w / 2, d / 2, z + h)
+    r = min(r, w / 2 - 0.01, d / 2 - 0.01)
+    if r <= 0.01:
+        return b
+    upright = [e for e in b.Edges if abs(e.Vertexes[0].Z - e.Vertexes[-1].Z) > h / 2]
+    return b.makeFillet(r, upright)
+
+
+def cyl(start, axis, r, length):
+    return _Part.makeCylinder(r, length, V(*start), V(*axis))
+
+
+def cone(start, axis, r0, r1, length):
+    return _Part.makeCone(r0, r1, length, V(*start), V(*axis))
+
+
+def prism_x(yz, x0, x1):
+    """Extrude a closed polygon of (y, z) points from x0 to x1."""
+    pts = [V(x0, y, z) for y, z in yz]
+    return _Part.Face(_Part.makePolygon(pts + pts[:1])).extrude(V(x1 - x0, 0, 0))
+
+
+def edges_at_z(shape, z):
+    return [e for e in shape.Edges if abs(e.CenterOfMass.z - z) < 1e-6
+            and all(abs(v.Z - z) < 1e-6 for v in e.Vertexes)]
+
+
+def fuse(first, *rest):
+    return (first.fuse(list(rest)) if rest else first).removeSplitter()
+
+
+def cut(first, *rest):
+    return first.cut(list(rest)).removeSplitter()
+
+
+def sqrt2(v):
+    return v / math.sqrt(2)
+
+
+# ---------- working with imported files ----------
+
+HERE = None            # folder of the design being built; set by build.load
+MAX_TRIANGLES = 20000  # meshes are simplified to this before becoming editable solids
+_cache = {}
+
+
+def _cached(path, read):
+    full = os.path.join(HERE, path)
+    key = (full, os.path.getmtime(full))
+    if key not in _cache:
+        for old in [k for k in _cache if k[0] == full]:
+            del _cache[old]
+        _cache[key] = read(full)
+    return [(name, shape.copy(), color) for name, shape, color in _cache[key]]
+
+
+def _palette(i):
+    r, g, b = colorsys.hls_to_rgb((0.58 + i * 0.382) % 1, 0.58, 0.45)
+    return "#%02x%02x%02x" % (round(r * 255), round(g * 255), round(b * 255))
+
+
+def load_step(path):
+    """Bodies in a STEP file as [(name, shape, color)]."""
+    def read(full):
+        import Import
+        doc = FreeCAD.newDocument("load", hidden=True)
+        try:
+            Import.insert(full, doc.Name)
+            out = []
+            for o in doc.Objects:
+                if o.TypeId.startswith("App::") or not hasattr(o, "Shape"):
+                    continue
+                shape = o.Shape.copy()
+                shape.Placement = o.getGlobalPlacement()
+                solids = shape.Solids
+                for n, solid in enumerate(solids):
+                    label = o.Label if len(solids) == 1 else f"{o.Label} {n + 1}"
+                    out.append((label, solid, _palette(len(out))))
+        finally:
+            FreeCAD.closeDocument(doc.Name)
+        if not out:
+            raise ValueError("That STEP file has no solid bodies")
+        return out
+    return _cached(path, read)
+
+
+def load_mesh(path):
+    """Bodies in an STL, OBJ or 3MF file as [(name, shape, color)]."""
+    def read(full):
+        import Mesh
+        whole = Mesh.Mesh(full)
+        if not whole.CountFacets:
+            raise ValueError("That file has no triangles in it")
+        pieces = [m for m in whole.getSeparateComponents() if m.CountFacets >= 4]
+        if len(pieces) > 60:
+            raise ValueError(f"That file has {len(pieces)} separate pieces, too many to edit")
+        stem = os.path.splitext(os.path.basename(full))[0]
+        out = []
+        for i, m in enumerate(pieces):
+            m.removeDuplicatedPoints()
+            m.fixDegenerations()
+            m.harmonizeNormals()
+            if not m.isSolid():
+                m.fillupHoles(500)
+            limit = max(500, int(MAX_TRIANGLES * m.CountFacets / whole.CountFacets))
+            if m.CountFacets > limit:
+                m.decimate(limit)
+            shell = _Part.Shape()
+            shell.makeShapeFromMesh(m.Topology, 0.02)
+            solid = _Part.makeSolid(shell)
+            if solid.Volume < 0:
+                solid.reverse()
+            name = stem if len(pieces) == 1 else f"{stem} {i + 1}"
+            out.append((name, solid.removeSplitter() if m.CountFacets < 6000 else solid, _palette(i)))
+        return out
+    return _cached(path, read)
+
+
+def load_outline(path, thickness):
+    """Closed outlines in an SVG or DXF, extruded to a thickness, as [(name, shape, color)]."""
+    def read(full):
+        kind = os.path.splitext(full)[1].lower()
+        doc = FreeCAD.newDocument("load", hidden=True)
+        try:
+            if kind == ".svg":
+                import importSVG
+                importSVG.insert(full, doc.Name)
+            else:
+                import importDXF
+                importDXF.insert(full, doc.Name)
+            edges = [e.copy() for o in doc.Objects if hasattr(o, "Shape") for e in o.Shape.Edges]
+        finally:
+            FreeCAD.closeDocument(doc.Name)
+        wires = [_Part.Wire(group) for group in _Part.sortEdges(edges)] if edges else []
+        closed = [w for w in wires if w.isClosed()]
+        if not closed:
+            raise ValueError("That drawing has no closed outlines to turn into a part")
+        faces = _Part.makeFace(closed, "Part::FaceMakerBullseye").Faces
+        stem = os.path.splitext(os.path.basename(full))[0]
+        return [(stem if len(faces) == 1 else f"{stem} {i + 1}", f, _palette(i)) for i, f in enumerate(faces)]
+    return [(n, f.extrude(V(0, 0, thickness)), c) for n, f, c in _cached(path, read)]
+
+
+def imported_parts(bodies, scale=1.0, material="PLA"):
+    """Turn loaded bodies into Parts, centred on X/Y and resting on z = 0."""
+    if scale != 1.0:
+        bodies = [(n, s.scaled(scale), c) for n, s, c in bodies]
+    bounds = FreeCAD.BoundBox()
+    for _, s, _c in bodies:
+        bounds.add(s.BoundBox)
+    shift = V(-bounds.Center.x, -bounds.Center.y, -bounds.ZMin)
+    out = []
+    for i, (name, s, color) in enumerate(bodies):
+        s = s.copy()
+        s.translate(shift)
+        away = s.BoundBox.Center - V(0, 0, bounds.ZLength / 2)
+        push = tuple(away.normalize() * bounds.DiagonalLength * 0.35) if len(bodies) > 1 and away.Length > 1 else (0, 0, 0)
+        out.append(Part(f"part{i + 1}", name, s, color, material, explode=push))
+    return out

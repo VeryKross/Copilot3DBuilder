@@ -1,0 +1,18 @@
+{
+  "name": "copilot-3d-builder",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "3D design workbench for GitHub Copilot. Only needed to develop the plugin; installing it doesn't require npm.",
+  "license": "MIT",
+  "scripts": {
+    "start": "node extensions/3d-builder/server.js",
+    "vendor": "node scripts/vendor.js",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "three": "0.187.0",
+    "three-mesh-bvh": "0.10.1"
+  }
+}

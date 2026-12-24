@@ -1,0 +1,88 @@
+# Writing design.py
+
+Units are millimetres and degrees. Z is up. The front faces -Y.
+
+```python
+from kit import *
+
+META = {"title": "Pen cup", "description": "Desk cup with a drain hole."}
+
+PARAMS = [
+    Param("size", "Diameter", 70, 40, 120),                        # key, label, value, min, max
+    Param("height", "Height", 95, 50, 160),
+    Param("wall", "Wall thickness", 2.4, 1.2, 5, 0.2, group="Shell", help="Multiples of 0.4 print best"),
+]
+
+
+def build(p):
+    r = p["size"] / 2
+    outside = cyl((0, 0, 0), (0, 0, 1), r, p["height"])
+    inside = cyl((0, 0, p["wall"]), (0, 0, 1), r - p["wall"], p["height"])
+    drain = cyl((0, 0, -1), (0, 0, 1), 3, p["wall"] + 2)
+    return Design(parts=[Part("cup", "Cup", cut(outside, inside, drain), "#4f7cac")])
+```
+
+`build` runs again on every slider move, so keep it fast and make sure it works across each size's whole range. Test the extremes. Clamp anything that can go negative, such as `max(corner - wall, 0.6)`.
+
+## Shapes
+
+| Helper | Makes |
+|---|---|
+| `box(x0, y0, z0, x1, y1, z1)` | Block between two corners |
+| `rounded_box(w, d, h, r, z=0)` | Block centred on X/Y with rounded upright corners |
+| `cyl(start, axis, r, length)` | Cylinder from a point along an axis |
+| `cone(start, axis, r0, r1, length)` | Cone, for countersinks and tapers |
+| `prism_x([(y, z), ...], x0, x1)` | Side profile extruded along X |
+| `fuse(a, b, ...)`, `cut(a, b, ...)` | Join, or subtract from the first |
+| `edges_at_z(shape, z)` | Edges at a height, for `shape.makeChamfer(size, edges)` or `shape.makeFillet(...)` |
+
+These are FreeCAD shapes, so anything in FreeCAD's `Part` module works too: `import Part as P`. Make cutters stick out about 1 mm past the surface. Let joined pieces overlap instead of only touching.
+
+## Part
+
+`Part(id, name, shape, color, material, explode, print_rot, hulls, notes, make)`
+
+- `shape` must be one solid, positioned where it sits in the assembled object. The whole object rests on z = 0.
+- `material`: PLA, PETG, ABS, ASA, TPU or Wood. Sets weight and strength.
+- `explode`: offset in mm when fully apart. Also the direction it slides in from during assembly.
+- `print_rot`: `((axis), degrees)` that turns it to its print position, such as `((1, 0, 0), 180)` for upside down.
+- `hulls`: optional list of simple convex shapes for physics. Worth giving for hollow parts; otherwise they're worked out from the mesh.
+- `make`: `"print"`, `"cut"` from board or sheet, or `"buy"`.
+
+## Joint
+
+`Joint(kind, a, b, name, anchor, axis, min, max, friction)`
+
+`"revolute"` turns part `b` about a point on part `a`. `"slider"` moves it along the axis. `"fixed"` locks them together. The checks sweep each joint through its range and report the first collision, so set `min` and `max` to what the shape really allows.
+
+## Steps, supplies and stress tests
+
+```python
+Design(
+    parts=[...], joints=[...],
+    steps=[Step("Push in the pin", "Slide it in from the open side.", ["pin"])],
+    supplies=[Supply("M3 screw", "4", "8 mm long")],
+    tests=[Load("Full shelf", "bracket", held=[(0, 0, 40)], pushed=[(0, -50, 90)], kg=5)],
+)
+```
+
+Mention each part in the step where it's added. Steps without parts are fine for things like drilling. `held` and `pushed` are points on faces; the nearest face is used.
+
+## Imported files
+
+Files the user drops on the canvas are saved in `source/` inside the design folder.
+
+| Helper | Reads |
+|---|---|
+| `load_step("source/x.step")` | Solid bodies |
+| `load_mesh("source/x.stl")` | STL, OBJ or 3MF, as editable solids |
+| `load_outline("source/x.svg", thickness)` | Closed SVG or DXF outlines, extruded |
+
+Each returns `[(name, shape, color), ...]`. `imported_parts(bodies, scale)` turns them into parts, or use the shapes directly with `cut` and `fuse`. Meshes over 20,000 triangles are simplified.
+
+## Common mistakes
+
+- **"separate pieces":** something only touches or misses. Overlap it.
+- **"command not done" from a fillet or chamfer:** the size is too big for the shortest edge nearby. Clamp it to the corner radius or wall.
+- **Parts overlap at rest:** the clearance is missing, or a cutter was applied to only one of the two parts.
+- **Hinge collides part-way:** the corner nearest the pin needs to stay outside the knuckle's radius.

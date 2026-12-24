@@ -1,0 +1,12 @@
+{
+  "name": "3d-builder",
+  "description": "Design, test and print 3D parts with GitHub Copilot: parametric models, stress tests, physics, assembly steps, and Bambu Studio plates split by color.",
+  "version": "0.1.0",
+  "author": { "name": "Ken Ross", "url": "https://github.com/VeryKross" },
+  "homepage": "https://github.com/VeryKross/Copilot3DBuilder",
+  "repository": "https://github.com/VeryKross/Copilot3DBuilder",
+  "license": "MIT",
+  "keywords": ["3d-printing", "cad", "freecad", "bambu-studio", "copilot-canvas", "canvas"],
+  "skills": "skills",
+  "extensions": "extensions"
+}

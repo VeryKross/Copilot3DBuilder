@@ -1,0 +1,490 @@
+"""Turns a design.py into viewer meshes, checks and print/CAD files."""
+import base64
+import itertools
+import math
+import os
+import re
+import zipfile
+from dataclasses import asdict
+from xml.sax.saxutils import escape, quoteattr
+
+import FreeCAD
+import MeshPart
+import numpy as np
+
+import edits as hand
+import kit
+import stress
+import templates
+
+V = FreeCAD.Vector
+DENSITY = {"PLA": 1.24, "PETG": 1.27, "ABS": 1.04, "ASA": 1.07, "TPU": 1.21, "Wood": 0.6}
+LINEAR, ANGULAR = 0.05, 0.2
+MIN_WALL = 0.8
+OVERHANG_DEG = 45
+MIN_OVERHANG = 40      # mm²; smaller patches droop harmlessly
+BRIDGE_RADIUS = 4      # horizontal holes up to this radius print fine unsupported
+PLATE_GAP = 6
+PLATE_MARGIN = 8
+MANY_FACES = 2500       # past this a shape is a converted mesh, so treat its skin as one face
+
+
+# ---------- loading ----------
+
+def load(source, values, edits=()):
+    kit.HERE = os.path.dirname(source)
+    ns = {"__name__": "design", "__file__": source}
+    with open(source, encoding="utf-8") as f:
+        exec(compile(f.read(), source, "exec"), ns)
+    params = ns["PARAMS"]
+    p = {}
+    for prm in params:
+        v = float(values.get(prm.key, prm.value))
+        if not math.isfinite(v):
+            raise ValueError(f"{prm.label} must be a number")
+        p[prm.key] = min(max(v, prm.min), prm.max)
+    design = ns["build"](p)
+    ids = [part.id for part in design.parts]
+    if len(set(ids)) != len(ids):
+        raise ValueError("Every part needs a unique id")
+    for part in design.parts:
+        if part.shape.ShapeType != "Solid" and len(part.shape.Solids) == 1:
+            part.shape = part.shape.Solids[0]
+        if part.make not in ("print", "cut", "buy"):
+            raise ValueError(f"{part.name}: make must be 'print', 'cut' or 'buy'")
+    for j in design.joints:
+        if j.a not in ids or j.b not in ids:
+            raise ValueError(f"Joint '{j.name}' names a part that doesn't exist")
+    for used in [i for s in design.steps for i in s.parts] + [t.part for t in design.tests]:
+        if used not in ids:
+            raise ValueError(f"A step or stress test names a part that doesn't exist: {used}")
+    hand.apply(design, edits)
+    return ns.get("META", {}), params, p, design
+
+
+# ---------- geometry helpers ----------
+
+def b64(values, dtype):
+    return base64.b64encode(np.asarray(values, dtype=dtype).tobytes()).decode()
+
+
+def vec(v):
+    return [round(v.x, 5), round(v.y, 5), round(v.z, 5)]
+
+
+def solid_mesh(shape):
+    return MeshPart.meshFromShape(Shape=shape, LinearDeflection=LINEAR,
+                                  AngularDeflection=ANGULAR, Relative=False)
+
+
+def print_placement(part):
+    """Placement that turns the part to its print orientation with its corner at the origin."""
+    axis, deg = part.print_rot
+    s = part.shape.copy()
+    if deg:
+        s.rotate(V(0, 0, 0), V(*axis), deg)
+    bb = s.optimalBoundingBox()
+    placement = FreeCAD.Placement(V(-bb.XMin, -bb.YMin, -bb.ZMin), FreeCAD.Rotation(V(*axis), deg))
+    s.translate(V(-bb.XMin, -bb.YMin, -bb.ZMin))
+    return placement, [bb.XLength, bb.YLength, bb.ZLength], s
+
+
+def face_info(face):
+    surf = face.Surface
+    kind = type(surf).__name__
+    info = {"kind": kind, "area": round(face.Area, 3), "center": vec(face.CenterOfMass)}
+    if kind == "Plane":
+        info["normal"] = vec(mid_normal(face)[1])
+    elif kind == "Cylinder":
+        info.update(radius=round(surf.Radius, 4), axis=vec(surf.Axis), origin=vec(surf.Center),
+                    hole=is_hole(face))
+    elif kind == "Sphere":
+        info["radius"] = round(surf.Radius, 4)
+    return info
+
+
+def mid_normal(face):
+    u0, u1, v0, v1 = face.ParameterRange
+    u, v = (u0 + u1) / 2, (v0 + v1) / 2
+    return face.valueAt(u, v), face.normalAt(u, v)
+
+
+def is_hole(face):
+    point, normal = mid_normal(face)
+    axis, center = face.Surface.Axis, face.Surface.Center
+    radial = (point - center) - axis * (point - center).dot(axis)
+    return normal.dot(radial) < 0
+
+
+def view_mesh(shape):
+    solid_mesh(shape)  # leaves a fine triangulation on the shape for the faces below to reuse
+    if len(shape.Faces) > MANY_FACES:
+        pts, tris = shape.tessellate(LINEAR)
+        return {
+            "pos": b64([(p.x, p.y, p.z) for p in pts], "<f4"), "idx": b64([i for t in tris for i in t], "<u4"),
+            "faces": [{"start": 0, "count": len(tris) * 3, "kind": "Mesh", "area": round(shape.Area, 1),
+                       "center": vec(shape.CenterOfMass)}],
+            "edges": "", "verts": "",
+        }
+    pos, idx, faces, base = [], [], [], 0
+    for face in shape.Faces:
+        pts, tris = face.tessellate(LINEAR)
+        faces.append({"start": len(idx), "count": len(tris) * 3, **face_info(face)})
+        pos.extend((p.x, p.y, p.z) for p in pts)
+        idx.extend(i + base for t in tris for i in t)
+        base += len(pts)
+    seg = []
+    for e in shape.Edges:
+        if e.Degenerated:
+            continue
+        if type(e.Curve).__name__ == "Line":
+            pts = [e.Vertexes[0].Point, e.Vertexes[-1].Point]
+        else:
+            pts = e.discretize(Deflection=LINEAR)
+        for a, b in zip(pts, pts[1:]):
+            seg.extend((a.x, a.y, a.z, b.x, b.y, b.z))
+    return {
+        "pos": b64(pos, "<f4"), "idx": b64(idx, "<u4"), "faces": faces,
+        "edges": b64(seg, "<f4"), "verts": b64([(v.X, v.Y, v.Z) for v in shape.Vertexes], "<f4"),
+    }
+
+
+def mass_properties(part):
+    rho = DENSITY.get(part.material, 1.2) / 1000
+    m = part.shape.MatrixOfInertia
+    tensor = np.array([[m.A11, m.A12, m.A13], [m.A21, m.A22, m.A23], [m.A31, m.A32, m.A33]]) * rho
+    values, axes = np.linalg.eigh((tensor + tensor.T) / 2)
+    if np.linalg.det(axes) < 0:
+        axes[:, 0] *= -1
+    rows = [float(c) for row in axes for c in (*row, 0.0)]
+    return {
+        "mass": part.shape.Volume * rho, "com": vec(part.shape.CenterOfMass),
+        "inertia": [float(v) for v in values],
+        "frame": list(FreeCAD.Rotation(FreeCAD.Matrix(*rows, 0, 0, 0, 1)).Q),
+    }
+
+
+# ---------- operations ----------
+
+def build(source, values, edits=()):
+    meta, params, p, design = load(source, values, edits)
+    parts = []
+    for part in design.parts:
+        bb = part.shape.optimalBoundingBox()
+        placement, size, _ = print_placement(part)
+        parts.append({
+            "id": part.id, "name": part.name, "color": part.color, "material": part.material,
+            "notes": part.notes, "make": part.make, "explode": list(part.explode),
+            "bbox": [[bb.XMin, bb.YMin, bb.ZMin], [bb.XMax, bb.YMax, bb.ZMax]],
+            "volume": part.shape.Volume, "physics": mass_properties(part),
+            "print": {"matrix": list(placement.toMatrix().A), "size": size},
+            "mesh": view_mesh(part.shape),
+            "hulls": [b64([(q.x, q.y, q.z) for q in h.tessellate(0.1)[0]], "<f4")
+                      for h in part.hulls or []],
+        })
+    return {
+        "meta": meta, "parts": parts, "joints": [asdict(j) for j in design.joints],
+        "steps": [asdict(s) for s in design.steps], "supplies": [asdict(s) for s in design.supplies],
+        "tests": [asdict(t) for t in design.tests],
+        "params": [{**asdict(q), "default": q.value, "value": p[q.key]} for q in params],
+    }
+
+
+def check(source, values, bed, edits=()):
+    _, _, _, design = load(source, values, edits)
+    printed = [p for p in design.parts if p.make == "print"]
+    out = []
+
+    def add(level, title, detail=""):
+        out.append({"level": level, "title": title, "detail": detail})
+
+    bad = []
+    for part in design.parts:
+        mesh = solid_mesh(part.shape)
+        if len(part.shape.Solids) != 1:
+            bad.append(f"{part.name} is {len(part.shape.Solids)} separate pieces")
+        elif not part.shape.isValid():
+            bad.append(f"{part.name} has invalid geometry")
+        elif not mesh.isSolid() or mesh.hasNonManifolds():
+            bad.append(f"{part.name} isn't watertight")
+        elif mesh.hasSelfIntersections():
+            bad.append(f"{part.name} has a self-intersecting mesh")
+    add("fail" if bad else "pass", "Solid, watertight parts", "; ".join(bad))
+
+    big = []
+    for part in printed:
+        w, d, h = print_placement(part)[1]
+        ux, uy = bed[0] - 2 * PLATE_MARGIN, bed[1] - 2 * PLATE_MARGIN
+        if h > bed[2] or not ((w <= ux and d <= uy) or (d <= ux and w <= uy)):
+            big.append(f"{part.name} is {w:.0f} × {d:.0f} × {h:.0f} mm")
+    if printed:
+        add("fail" if big else "pass", "Fits the printer", "; ".join(big))
+
+    names = {p.id: p.name for p in design.parts}
+    hits, gaps = [], []
+    for a, b in itertools.combinations(design.parts, 2):
+        vol = overlap(a.shape, b.shape)
+        if vol > 0.01:
+            hits.append(f"{a.name} and {b.name} overlap by {vol:.2f} mm³")
+        elif len(design.parts) <= 12:
+            gaps.append((a.shape.distToShape(b.shape)[0], a.name, b.name))
+    closest = "; ".join(f"{a} to {b}: {g:.2f} mm gap" for g, a, b in sorted(gaps)[:4])
+    add("fail" if hits else "pass", "Parts don't overlap", "; ".join(hits) or closest)
+
+    for j in design.joints:
+        if j.kind == "fixed":
+            continue
+        clash = sweep(design, j)
+        unit = "°" if j.kind == "revolute" else " mm"
+        detail = ""
+        if clash:
+            at, vol, a, b = clash
+            detail = f"{names[a]} hits {names[b]} at {at:.0f}{unit} ({vol:.2f} mm³)"
+        add("fail" if clash else "pass",
+            f"{j.name or 'Joint'} moves freely, {j.min:g} to {j.max:g}{unit}", detail)
+
+    thin, hang = [], []
+    for part in printed:
+        shape = print_placement(part)[2]
+        t = thinnest_wall(mesh_triangles(shape))
+        if t is not None and t < MIN_WALL - 1e-3:
+            thin.append(f"{part.name} is {t:.2f} mm at its thinnest")
+        area = overhang_area(shape)
+        if area > MIN_OVERHANG:
+            hang.append(f"{part.name} has about {area:.0f} mm² of steep overhang")
+    if not printed:
+        return out
+    add("warn" if thin else "pass", f"Walls at least {MIN_WALL} mm", "; ".join(thin))
+    add("warn" if hang else "pass", "Prints without supports", "; ".join(hang))
+    return out
+
+
+def overlap(a, b):
+    return a.common(b).Volume if a.BoundBox.intersect(b.BoundBox) else 0.0
+
+
+def sweep(design, joint, steps=12):
+    """First position at which the moving side hits the still side, or None."""
+    links = [(k.a, k.b) for k in design.joints if k is not joint]
+    moving, grew = {joint.b}, True
+    while grew:
+        grew = False
+        for a, b in links:
+            if (a in moving) != (b in moving):
+                moving |= {a, b}
+                grew = True
+    if joint.a in moving:
+        return None  # closed loop: this joint can't move alone
+    still = [p for p in design.parts if p.id not in moving]
+    for i in range(steps + 1):
+        at = joint.min + (joint.max - joint.min) * i / steps
+        for m in (p for p in design.parts if p.id in moving):
+            s = m.shape.copy()
+            if joint.kind == "revolute":
+                s.rotate(V(*joint.anchor), V(*joint.axis), at)
+            else:
+                s.translate(V(*joint.axis).normalize() * at)
+            for q in still:
+                vol = overlap(s, q.shape)
+                if vol > 0.01:
+                    return at, vol, m.id, q.id
+    return None
+
+
+def mesh_triangles(shape):
+    pts, tris = solid_mesh(shape).Topology
+    return np.array([(p.x, p.y, p.z) for p in pts])[np.array(tris)]
+
+
+def normals_of(tris):
+    n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    length = np.linalg.norm(n, axis=1)
+    keep = length > 1e-9
+    return tris[keep], n[keep] / length[keep, None], length[keep] / 2
+
+
+def thinnest_wall(tris, rays=1500):
+    """Smallest straight-through thickness between roughly parallel faces."""
+    tris, n, area = normals_of(tris)
+    pick = np.argsort(-area)[:rays]
+    origin, direction = tris[pick].mean(axis=1), -n[pick]
+    e1, e2 = tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]
+    best = np.inf
+    for k in range(0, len(pick), 100):
+        o, d = origin[k:k + 100, None], direction[k:k + 100, None]
+        h = np.cross(d, e2[None])
+        a = (e1[None] * h).sum(-1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            f = 1 / a
+            s = o - tris[None, :, 0]
+            u = f * (s * h).sum(-1)
+            q = np.cross(s, e1[None])
+            v = f * (d * q).sum(-1)
+            t = f * (e2[None] * q).sum(-1)
+            opposite = (d * n[None]).sum(-1) > 0.95
+            hit = (np.abs(a) > 1e-12) & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 1e-3) & opposite
+        best = min(best, float(np.where(hit, t, np.inf).min()))
+    return None if math.isinf(best) else best
+
+
+def overhang_area(shape):
+    total = 0.0
+    for face in shape.Faces:
+        if type(face.Surface).__name__ == "Cylinder" and face.Surface.Radius <= BRIDGE_RADIUS \
+                and is_hole(face):
+            continue
+        pts, tris = face.tessellate(LINEAR)
+        if not tris:
+            continue
+        t, n, area = normals_of(np.array([(p.x, p.y, p.z) for p in pts])[np.array(tris)])
+        steep = n[:, 2] < -math.sin(math.radians(OVERHANG_DEG)) - 0.02
+        on_bed = t[:, :, 2].max(axis=1) < 0.05
+        total += float(area[steep & ~on_bed].sum())
+    return total
+
+
+# ---------- plates and files ----------
+
+def plates(design, bed, keys=None):
+    """Pack printed parts onto as few beds as needed. Returns [[(part, x, y, turned), ...], ...].
+
+    keys maps part id to a group; parts in different groups never share a bed.
+    """
+    printed = [p for p in design.parts if p.make == "print"]
+    if not keys:
+        return pack(printed, bed)
+    groups = {}
+    for part in printed:
+        groups.setdefault(keys.get(part.id), []).append(part)
+    return [plate for group in groups.values() for plate in pack(group, bed)]
+
+
+def pack(parts, bed):
+    if not parts:
+        return []
+    items = []
+    for part in parts:
+        w, d, _ = print_placement(part)[1]
+        turned = d > w
+        items.append((part, *((d, w) if turned else (w, d)), turned))
+    items.sort(key=lambda i: -i[2])
+    inner_w, inner_d = bed[0] - 2 * PLATE_MARGIN, bed[1] - 2 * PLATE_MARGIN
+    result, current, x, y, row = [], [], 0, 0, 0
+    for part, w, d, turned in items:
+        if x and x + w > inner_w:
+            x, y, row = 0, y + row + PLATE_GAP, 0
+        if current and y + d > inner_d:
+            result.append(current)
+            current, x, y, row = [], 0, 0, 0
+        current.append((part, x, y, w, d, turned))
+        x += w + PLATE_GAP
+        row = max(row, d)
+    result.append(current)
+    placed = []
+    for plate in result:
+        ox = (bed[0] - max(i[1] + i[3] for i in plate)) / 2
+        oy = (bed[1] - max(i[2] + i[4] for i in plate)) / 2
+        placed.append([(i[0], i[1] + ox, i[2] + oy, i[5]) for i in plate])
+    return placed
+
+
+def bed_shape(part, x, y, turned):
+    _, (_, d, _), s = print_placement(part)
+    if turned:
+        s.rotate(V(0, 0, 0), V(0, 0, 1), 90)
+        s.translate(V(d, 0, 0))
+    s.translate(V(x, y, 0))
+    return s
+
+
+def write_3mf(path, entries, title):
+    """entries: [(name, color, material, mesh)]"""
+    res, items = [], []
+    for i, (name, color, material, mesh) in enumerate(entries):
+        pts, tris = mesh.Topology
+        mid, oid = i * 2 + 1, i * 2 + 2
+        res.append(f'<basematerials id="{mid}"><base name={quoteattr(material)} '
+                   f'displaycolor="{color.upper()}FF"/></basematerials>')
+        verts = "".join(f'<vertex x="{p.x:.5f}" y="{p.y:.5f}" z="{p.z:.5f}"/>' for p in pts)
+        faces = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in tris)
+        res.append(f'<object id="{oid}" name={quoteattr(name)} type="model" pid="{mid}" pindex="0">'
+                   f'<mesh><vertices>{verts}</vertices><triangles>{faces}</triangles></mesh></object>')
+        items.append(f'<item objectid="{oid}"/>')
+    head = '<?xml version="1.0" encoding="UTF-8"?>\n'
+    model = (f'{head}<model unit="millimeter" xml:lang="en-US" '
+             'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
+             f'<metadata name="Title">{escape(title)}</metadata>'
+             f'<resources>{"".join(res)}</resources><build>{"".join(items)}</build></model>')
+    package = "http://schemas.openxmlformats.org/package/2006"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml",
+                   f'{head}<Types xmlns="{package}/content-types">'
+                   '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                   '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>'
+                   '</Types>')
+        z.writestr("_rels/.rels",
+                   f'{head}<Relationships xmlns="{package}/relationships">'
+                   '<Relationship Target="/3D/3dmodel.model" Id="rel0" '
+                   'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>')
+        z.writestr("3D/3dmodel.model", model)
+
+
+def slug(text):
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "part"
+
+
+def export(source, values, out_dir, name, bed, formats, edits=(), keys=None, paper="letter"):
+    """Write the requested files. Returns their paths plus how parts are laid out on each bed."""
+    meta, _, _, design = load(source, values, edits)
+    os.makedirs(out_dir, exist_ok=True)
+    packed = plates(design, bed, keys)
+    files = {"layout": [[{"id": p.id, "x": x, "y": y, "turned": t} for p, x, y, t in plate]
+                        for plate in packed]}
+    printed = [p for p in design.parts if p.make == "print"]
+
+    def path(*bits):
+        return os.path.join(out_dir, "-".join(bits))
+
+    if "3mf" in formats:
+        files["3mf"] = []
+        for i, plate in enumerate(packed):
+            bits = [f"plate{i + 1}", *(slug(p.name) for p, *_ in plate)][:4] if len(packed) > 1 else []
+            f = path(name, *bits) + ".3mf"
+            write_3mf(f, [(p.name, p.color, p.material, solid_mesh(bed_shape(p, x, y, t)))
+                          for p, x, y, t in plate], meta.get("title", name))
+            files["3mf"].append(f)
+    if "stl" in formats:
+        files["stl"] = []
+        for part in printed:
+            f = path(name, slug(part.id)) + ".stl"
+            solid_mesh(print_placement(part)[2]).write(f)
+            files["stl"].append(f)
+    if "step" in formats:
+        import Import
+        doc = FreeCAD.newDocument("export", hidden=True)
+        try:
+            objs = []
+            for part in design.parts:
+                o = doc.addObject("Part::Feature", "Part")
+                o.Label, o.Shape = part.name, part.shape
+                objs.append(o)
+            files["step"] = [path(name) + ".step"]
+            Import.export(objs, files["step"][0])
+        finally:
+            FreeCAD.closeDocument(doc.Name)
+    if "pdf" in formats:
+        cut = [p for p in design.parts if p.make == "cut"] or [p for p in design.parts if p.make != "buy"]
+        files["pdf"] = [path(name, "templates") + ".pdf"]
+        files["pages"] = templates.write_pdf(files["pdf"][0], meta.get("title", name), cut, paper)
+    return files
+
+
+def stress_test(source, values, part, held, pushed, kg, direction, edits=()):
+    _, _, _, design = load(source, values, edits)
+    target = next((p for p in design.parts if p.id == part), None)
+    if target is None:
+        raise ValueError(f"There's no part called {part}")
+    r = stress.analyse(target, held, pushed, float(kg), direction)
+    for key, kind in (("nodes", "<f4"), ("tris", "<u4"), ("disp", "<f4"), ("stress", "<f4")):
+        r[key] = b64(r[key], kind)
+    return {"part": part, "material": target.material, **r}

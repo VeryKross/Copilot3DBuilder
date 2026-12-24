@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D Builder</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "/vendor/three/three.module.js",
+  "three/addons/": "/vendor/three/addons/",
+  "three-mesh-bvh": "/vendor/bvh/index.module.js",
+  "rapier": "/vendor/rapier/rapier.mjs"
+} }
+</script>
+</head>
+<body data-tab="design">
+<header>
+  <div class="menu-wrap" id="design-wrap">
+    <button id="designs" aria-haspopup="true" aria-expanded="false">Designs ▾</button>
+    <div id="design-menu" class="menu" hidden></div>
+    <input id="file" type="file" accept=".step,.stp,.stl,.3mf,.obj,.svg,.dxf" hidden>
+  </div>
+  <div class="menu-wrap" id="version-wrap">
+    <button id="version" aria-haspopup="true" aria-expanded="false"></button>
+    <div id="version-menu" class="menu" hidden></div>
+  </div>
+  <nav role="tablist" aria-label="Views">
+    <button role="tab" data-tab="design">Design</button>
+    <button role="tab" data-tab="try">Try it</button>
+    <button role="tab" data-tab="build">Build it</button>
+  </nav>
+</header>
+<main>
+  <section id="stage" aria-label="3D view">
+    <canvas id="view"></canvas>
+    <svg id="ink" aria-hidden="true"><path id="lasso"/><line id="ruler"/></svg>
+    <div id="pins"></div>
+    <div id="banner" role="status" hidden></div>
+    <div id="views" class="bar">
+      <button data-view="iso">3D</button><button data-view="front">Front</button>
+      <button data-view="right">Side</button><button data-view="top">Top</button>
+      <button id="fit" title="Fit to view (F)">Fit</button>
+    </div>
+    <div id="dock">
+      <div id="options" hidden></div>
+      <div id="tools" class="bar"></div>
+    </div>
+    <form id="note" class="float" hidden>
+      <label for="note-text" id="note-about"></label>
+      <textarea id="note-text" rows="3" placeholder="What should change here?"></textarea>
+      <div class="row"><button type="button" id="note-cancel">Cancel</button><button class="primary">Add note</button></div>
+    </form>
+    <form id="edit" class="float" hidden></form>
+    <div id="toast" role="status" hidden></div>
+  </section>
+  <aside id="side"></aside>
+</main>
+<script type="module" src="/main.js"></script>
+</body>
+</html>

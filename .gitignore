@@ -1,0 +1,4 @@
+node_modules/
+designs/
+*.log
+__pycache__/
