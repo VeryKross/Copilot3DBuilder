@@ -1,10 +1,11 @@
 // Build it: print plates and filament, assembly steps, publishing.
 import { $, THREE, app, api, at, busy, fill, h, num, oops, segment, stage, toast, waiting, working } from './shared.js';
 import { forgetPublish, publishPanel } from './publish.js';
+import { assembly, moveParts, reach } from './steps.js';
 
 const view = { part: 'print', step: 0, filaments: null, layout: null, problem: null, estimate: null };
 let bedBox = null, timer = null, visit = 0, redraw = () => {};
-export const buildBox = () => (view.part === 'print' ? bedBox : undefined);
+export const buildBox = () => (view.part === 'print' ? bedBox : view.part === 'assemble' && app.model.steps.length ? reach(stage, app.model) : undefined);
 export const buildState = view;
 
 const body = (more = {}) => ({ v: app.version, ...more });
@@ -163,17 +164,13 @@ async function fetchFiles(formats) {
 
 function playStep() {
   cancelAnimationFrame(timer);
-  const { steps } = app.model, step = steps[view.step], placed = new Set(steps.slice(0, view.step + 1).flatMap((s) => s.parts));
-  const mentioned = new Set(steps.flatMap((s) => s.parts));
   stage.pose();
-  for (const p of stage.parts.values()) p.node.visible = placed.has(p.id) || !mentioned.has(p.id) || !placed.size;
-  const arriving = view.step || step.parts.length < stage.parts.size ? step.parts.map((id) => stage.parts.get(id)) : [];
-  const from = (p) => new THREE.Vector3(...(step.come_from || p.data.explode));
+  const step = assembly(stage, app.model)[view.step], seconds = step.joins ? 2.4 : 1.3;
+  for (const p of stage.parts.values()) p.node.visible = !step.shown || step.shown.has(p.id);
   const t0 = performance.now();
   const tick = (now) => {
-    const t = Math.min(1, Math.max(0, (now - t0 - 350) / 1100)), away = (1 - t) ** 3;
-    for (const p of arriving) p.node.matrix.makeTranslation(from(p).multiplyScalar(away)).multiply(p.assembled);
-    stage.model.updateMatrixWorld(true);
+    const t = Math.min(1, Math.max(0, (now - t0 - 350) / 1000 / seconds));
+    moveParts(stage, step, 1 - t);
     stage.render();
     if (t < 1) timer = requestAnimationFrame(tick);
   };
@@ -194,7 +191,7 @@ function assemblePanel() {
 
 export function buildPanel() {
   const tabs = [printed().length && ['print', 'Print'], ['assemble', 'Assemble'], printed().length && ['publish', 'Publish']].filter(Boolean);
-  const choose = segment('Build', tabs, view.part, (k) => { view.part = k; show().then(() => k !== 'print' && stage.view('iso')).catch(oops); });
+  const choose = segment('Build', tabs, view.part, (k) => { view.part = k; show().then(() => k !== 'print' && stage.view('iso', buildBox())).catch(oops); });
   choose.classList.add('wide');
   return [choose, { print: printPanel, assemble: assemblePanel, publish: () => publishPanel(() => redraw()) }[view.part]()];
 }

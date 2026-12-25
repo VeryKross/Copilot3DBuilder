@@ -1,14 +1,19 @@
 // The publish kit. A stand-in for the viewer sends the pictures; the text, files and bookkeeping are real.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { cleanWords, listing, summaryOf } from '../extensions/3d-builder/publish.js';
+import { startMovie } from '../extensions/3d-builder/movie.js';
 import { startServer } from '../extensions/3d-builder/server.js';
 import { findTools } from '../extensions/3d-builder/tools.js';
 
-const cad = { skip: findTools().freecad ? false : 'FreeCAD is not installed' };
+const { freecad, ffmpeg } = findTools();
+const cad = { skip: freecad ? false : 'FreeCAD is not installed' };
+// A real 16 x 16 JPEG, for the pictures that get read back.
+const JPEG = Buffer.from('/9j/4AAQSkZJRgABAgAAAQABAAD//gAPTGF2YzYzLjEuMTAyAP/bAEMACBAQExATFhYWFhYWGhgaGxsbGhoaGhsbGx0dHSIiIh0dHRsbHR0gICIiJSYlIyMiIyYmKCgoMDAuLjg4OkVFU//EAEwAAQEAAAAAAAAAAAAAAAAAAAAEAQEBAAAAAAAAAAAAAAAAAAAFBhABAAAAAAAAAAAAAAAAAAAAABEBAAAAAAAAAAAAAAAAAAAAAP/AABEIABAAEAMBIgACEQADEQD/2gAMAwEAAhEDEQA/AIAFGDf/2Q==', 'base64');
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), '3db-publish-'));
 const kit = (...bits) => path.join(folder, 'stand', 'publish', ...bits);
 const read = (name) => fs.readFileSync(kit(name), 'utf8');
@@ -19,7 +24,7 @@ def build(p):
     return Design(parts=[Part("base", "Base", box(0, 0, 0, ${width}, 40, 5), notes="Prints flat."), Part("prop", "Prop", box(0, 50, 0, 60, 55, 30))],
                   steps=[Step("Slot the prop in", "It clicks.", ["prop"])], supplies=[Supply("Rubber feet", "4", "optional")])
 `;
-let app, close;
+let app, close, asked;
 
 /** Listens like an open canvas, and answers a request for pictures. */
 async function openViewer(answer) {
@@ -33,10 +38,18 @@ async function openViewer(answer) {
   return () => stop.abort();
 }
 const post = (url, body) => fetch(app.url + url, { method: 'POST', body });
-const sends = (...names) => async (e) => { for (const n of names) await post(`/api/renders/${e.job}/${n}`, 'picture'); await post(`/api/renders/${e.job}`, '{}'); };
+const PAGES = ['page-finished.jpg', 'page-parts.jpg', 'page-step-1.jpg', 'page-done.jpg'];
+/** Sends these pictures, the ones for the PDF, and a second of movie if it's asked for. */
+const sends = (...names) => async (e) => {
+  asked = e;
+  for (const n of names) await post(`/api/renders/${e.job}/${n}`, 'picture');
+  for (const n of PAGES) await post(`/api/renders/${e.job}/${n}`, JPEG);
+  if (e.film) for (let i = 0; i < 3; i++) await post(`/api/renders/${e.job}/film`, Buffer.concat(Array(10).fill(JPEG)));
+  await post(`/api/renders/${e.job}`, '{}');
+};
 
 before(async () => {
-  Object.assign(process.env, { COPILOT_HOME: path.join(folder, '.home'), BAMBU_STUDIO: 'missing', ORCA_SLICER: 'missing' });
+  Object.assign(process.env, { COPILOT_HOME: path.join(folder, '.home'), BAMBU_STUDIO: 'missing', ORCA_SLICER: 'missing', FFMPEG: 'missing' });
   app = await startServer({ designs: folder });
   fs.mkdirSync(path.join(folder, 'stand'));
   fs.writeFileSync(path.join(folder, 'stand', 'design.py'), design(80));
@@ -54,16 +67,19 @@ test('a kit needs an open viewer, then gathers text, pictures and files', cad, a
   assert.ok(!fs.existsSync(kit()));
   close = await openViewer(sends('01-cover.png', '02-plate.png', 'orbit.gif'));
   const state = await make({ words: { tags: ['#Desk', 'tablet', 'tablet'], tips: ['Use a brim'] } });
-  assert.deepEqual(state.made.files.sort(), ['checklist.txt', 'files/stand-base.stl', 'files/stand-prop.stl', 'files/stand.3mf', 'files/stand.step',
+  assert.deepEqual(state.made.files.sort(), ['assembly.pdf', 'checklist.txt', 'files/stand-base.stl', 'files/stand-prop.stl', 'files/stand.3mf', 'files/stand.step',
     'images/01-cover.png', 'images/02-plate.png', 'listing.txt', 'orbit.gif']);
   for (const text of ['Desk stand', 'Holds a tablet upright.\n', '- Base: 80 x 40 x 5 mm. Prints flat.', '- Rubber feet: 4 (optional)', '1. Slot the prop in. It clicks.', 'Desk, tablet\n', '- Use a brim', 'GitHub Copilot']) assert.ok(read('listing.txt').includes(text), text);
   assert.ok(!/Time and filament|I have printed/.test(read('listing.txt')), 'nothing is claimed that nobody checked');
   assert.match(open(state), /Install Bambu Studio or OrcaSlicer.*0 of 3.*license/);
+  assert.match(fs.readFileSync(kit('assembly.pdf'), 'latin1'), /^%PDF[^]*Desk stand: assembly guide/);
+  assert.equal(state.movie, 'no-ffmpeg');
+  assert.ok(!asked.film && !read('checklist.txt').includes('assembly.mp4'), 'no movie is asked for or mentioned without FFmpeg');
 });
 
 test('words saved later reach the listing, but never over the user\'s own edits', cad, async () => {
   const save = (words) => app.call('PUT /api/designs/:id/publish', 'stand', words);
-  await save({ title: 'Tablet stand' });
+  assert.match(open(await save({ title: 'Tablet stand' })), /title or summary has changed since the movie and PDF/);
   assert.match(read('listing.txt'), /^TITLE\nTablet stand\n/);
   fs.appendFileSync(kit('listing.txt'), 'My own line\n');
   fs.writeFileSync(kit('photos', 'front.JPG'), 'photo');
@@ -76,7 +92,8 @@ test('words saved later reach the listing, but never over the user\'s own edits'
   assert.ok(fs.existsSync(kit('listing.txt')) && !fs.existsSync(kit('listing-new.txt')));
 });
 
-test('a changed design is flagged, and updating replaces old files but not photos', cad, async () => {
+test('a changed design is flagged, and updating replaces old files but not photos or edited ones', cad, async () => {
+  fs.writeFileSync(kit('files', 'stand.3mf'), 'arranged by hand');
   fs.writeFileSync(path.join(folder, 'stand', 'design.py'), design(90));
   assert.match(open(await app.call('GET /api/designs/:id/publish', 'stand')), /has changed since/);
   close();
@@ -87,7 +104,37 @@ test('a changed design is flagged, and updating replaces old files but not photo
   close = await openViewer(sends('01-cover.png', 'orbit.gif'));
   const state = await make({ viewer: 'test' });
   assert.doesNotMatch(open(state), /has changed since/);
+  assert.deepEqual(state.made.kept, ['files/stand.3mf']);
+  assert.ok(read('files/stand.3mf') === 'arranged by hand' && fs.statSync(kit('files', 'stand-new.3mf')).size > 1000);
+  assert.deepEqual((await app.call('PUT /api/designs/:id/publish', 'stand', { tips: 'Go slow' })).made.kept, ['files/stand.3mf'], 'still listed after a change of words');
   assert.ok(read('listing.txt').includes('90 x 40') && !fs.existsSync(kit('images', '02-plate.png')) && fs.existsSync(kit('photos', 'front.JPG')));
+});
+
+test('with FFmpeg the kit gets a movie, and without a working one it still gets the rest', { skip: cad.skip || (ffmpeg ? false : 'FFmpeg is not installed') }, async () => {
+  close();
+  close = await openViewer(sends('01-cover.png', 'orbit.gif'));
+  process.env.FFMPEG = ffmpeg;
+  const state = await make({ viewer: 'test' });
+  assert.ok(state.movie === 'yes' && state.made.files.includes('assembly.mp4') && read('checklist.txt').includes('assembly.mp4'));
+  assert.match(spawnSync(ffmpeg, ['-hide_banner', '-i', kit('assembly.mp4')], { encoding: 'utf8' }).stderr, /Duration: 00:00:01\.0[^]*h264.*yuv420p\(tv, bt709.*30 fps/);
+  const part = await fetch(`${app.url}/published/stand/assembly.mp4`, { headers: { range: 'bytes=4-7' } });
+  assert.deepEqual([part.status, await part.text()], [206, 'ftyp']);
+
+  process.env.FFMPEG = process.execPath;   // something that isn't FFmpeg, so it fails as soon as it starts
+  const failed = await make({ viewer: 'test' });
+  assert.match(open(failed), /The assembly movie couldn't be made/);
+  assert.ok(!fs.existsSync(kit('assembly.mp4')) && fs.existsSync(kit('assembly.pdf')) && failed.made.files.includes('orbit.gif'));
+  assert.ok((await make({ viewer: 'test', words: { movie: false } })) && !asked.film, 'turned off');
+});
+
+test('a movie can also be made from video the graphics card recorded, in full-range color', { skip: ffmpeg ? false : 'FFmpeg is not installed' }, async () => {
+  const { stdout } = spawnSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x4a78b0:s=64x64:r=30:d=1', '-c:v', 'libx264', '-pix_fmt', 'yuvj420p', '-f', 'h264', '-']);
+  const file = path.join(folder, 'card.mp4'), movie = startMovie(ffmpeg, file);
+  await movie.write(stdout.subarray(0, 100));
+  await movie.write(stdout.subarray(100));
+  assert.equal(await movie.finish(), null);
+  assert.match(spawnSync(ffmpeg, ['-hide_banner', '-i', file], { encoding: 'utf8' }).stderr, /Duration: 00:00:01\.0[^]*yuv420p\(tv, bt709.*30 fps/);
+  assert.equal(await startMovie(ffmpeg, file).finish(), 'No frames arrived');
 });
 
 test('the listing gives the slicer\'s numbers, and words are kept within what sites take', () => {

@@ -93,7 +93,7 @@
         },
         {
           "name": "publish_kit",
-          "description": "Write a design's listing and gather it with pictures, a turning GIF and print files in its publish folder, ready for the user to upload to sites like MakerWorld or Printables. Doesn't upload anything. Returns what's still to do. Needs the canvas open.",
+          "description": "Write a design's listing and gather it with pictures, a turning GIF, print files, and an assembly movie and PDF made from its steps, in its publish folder, ready for the user to upload to sites like MakerWorld or Printables. Doesn't upload anything. Returns what's still to do. Needs the canvas open, and takes up to a minute or two with the movie.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -104,7 +104,8 @@
               "tips": { "type": "array", "items": { "type": "string" }, "description": "Printing tips for this model." },
               "tags": { "type": "array", "items": { "type": "string" } },
               "ai": { "type": "string", "description": "How AI was used. Has an honest default." },
-              "printed": { "type": "boolean", "description": "True only if the user says they have printed it and it works." }
+              "printed": { "type": "boolean", "description": "True only if the user says they have printed it and it works." },
+              "movie": { "type": "boolean", "description": "Include the assembly movie. On by default when FFmpeg is installed. False makes the kit faster." }
             },
             "required": ["design"]
           }

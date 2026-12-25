@@ -16,3 +16,4 @@ These programs are used if installed, and are not included:
 | [FreeCAD](https://www.freecad.org), with its bundled Gmsh and CalculiX | Building shapes, checks and stress estimates |
 | [Bambu Studio](https://github.com/bambulab/BambuStudio) | Filament profiles, print estimates and print projects |
 | [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) | The same, for people who use it instead |
+| [FFmpeg](https://ffmpeg.org), with x264 | Assembly movies |

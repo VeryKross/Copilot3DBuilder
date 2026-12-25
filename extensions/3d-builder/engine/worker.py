@@ -12,8 +12,9 @@ def main():
     sys.stdin.reconfigure(encoding="utf-8")
 
     import build
+    import guide
 
-    ops = {"build": build.build, "check": build.check, "export": build.export, "parts": build.list_parts, "stress": build.stress_test}
+    ops = {"build": build.build, "check": build.check, "export": build.export, "parts": build.list_parts, "stress": build.stress_test, "guide": guide.write}
     channel.write(json.dumps({"ready": True}) + "\n")
     channel.flush()
 

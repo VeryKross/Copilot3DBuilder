@@ -39,8 +39,19 @@ const bambu = () => slicer('bambu', 'Bambu Studio', first(env.BAMBU_STUDIO ? [en
 const orca = () => slicer('orca', 'OrcaSlicer', first(env.ORCA_SLICER ? [env.ORCA_SLICER] : mac ? ['/Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer']
   : [env.ProgramFiles && path.join(env.ProgramFiles, 'OrcaSlicer', 'orca-slicer.exe')]), 'OrcaSlicer', env.ORCA_SLICER_DATA);
 
+/** Optional: only the assembly movie needs it. */
+function ffmpeg() {
+  if (env.FFMPEG) return first([env.FFMPEG]);
+  const exe = mac ? 'ffmpeg' : 'ffmpeg.exe';
+  // The app can still have the PATH from before it was installed, so look in the usual places too.
+  const winget = path.join(env.LOCALAPPDATA || '', 'Microsoft', 'WinGet'), inside = (dir) => { try { return fs.readdirSync(dir).map((d) => path.join(dir, d)); } catch { return []; } };
+  const usual = mac ? ['/opt/homebrew/bin', '/usr/local/bin'] : [path.join(winget, 'Links'), 'C:\\ffmpeg\\bin',
+    ...inside(path.join(winget, 'Packages')).filter((d) => /ffmpeg/i.test(path.basename(d))).flatMap(inside).map((d) => path.join(d, 'bin'))];
+  return first([...(env.PATH || env.Path || '').split(path.delimiter), ...usual].filter(Boolean).map((dir) => path.join(dir.replace(/^"|"$/g, ''), exe)));
+}
+
 /** Looked up each time so installing something doesn't need a restart. */
-export const findTools = () => ({ freecad: freecad(), bambu: bambu(), orca: orca() });
+export const findTools = () => ({ freecad: freecad(), bambu: bambu(), orca: orca(), ffmpeg: ffmpeg() });
 
 /** Choices that apply to every design, kept outside the plugin so updates don't reset them. */
 export const settingsFile = () => path.join(env.COPILOT_HOME || path.join(home, '.copilot'), 'extensions', '3d-builder', 'artifacts', 'settings.json');

@@ -73,8 +73,9 @@ const handlers = {
   finish_note: (app, { design, note, reply }) => app.call('PATCH /api/designs/:id/comments/:cid', design, { status: 'done', reply }, null, note),
   export_files: async (app, { design, formats }) => (await app.call('POST /api/designs/:id/export', design, { formats })).files.map((f) => f.path),
   publish_kit: async (app, { design, ...words }) => {
-    const { folder, made, todo } = await app.call('POST /api/designs/:id/publish', design, { words });
-    return { folder, files: made.files, keptUserEdits: made.kept, toDo: todo.filter((t) => !t.done).map((t) => t.text) };
+    const { folder, made, todo, movie } = await app.call('POST /api/designs/:id/publish', design, { words });
+    return { folder, files: made.files, keptUserEdits: made.kept, toDo: todo.filter((t) => !t.done).map((t) => t.text),
+      movie: { 'no-ffmpeg': 'Not made: FFmpeg isn\'t installed. It\'s optional.', 'no-steps': 'Not made: the design has no assembly steps.' }[movie] };
   },
 };
 

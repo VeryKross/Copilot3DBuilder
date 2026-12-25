@@ -26,7 +26,11 @@ It runs on your own PC inside the GitHub Copilot app. Models are built with Free
 
 **Publish:** get everything a model library asks for in one folder.
 
-![Publish view: a turning GIF of the box, and a list of what's done and what's left before sharing it](docs/images/publish.png)
+![Publish view: the box beside its turning GIF and assembly movie, with a button that opens the folder](docs/images/publish.png)
+
+**Assembly movie:** the kit can include one, made from the design's own steps. This is part of the box's, sped up.
+
+![The lid lowers onto the box, the hinge pin slides in, then the finished box turns on a dark stage while its lid opens](docs/images/assembly.gif)
 
 ## What it does
 
@@ -35,7 +39,7 @@ It runs on your own PC inside the GitHub Copilot app. Models are built with Free
 - **Test:** see a stress heat map, or try it with simulated physics: open the lid, drop in marbles, tilt the table.
 - **Print:** choose from the printers and filaments in your own Bambu Studio or OrcaSlicer. Multicolor designs get **one plate per color** by default, so the printer never stops to swap filament. For the example box on a Bambu Lab P1P that means 1 h 36 min and 56 g, instead of 4 h 11 min and 99 g on a single plate. Have a multi-tool printer? Choose **All together**.
 - **Assemble:** follow animated assembly steps.
-- **Publish:** make a folder with listing text, pictures, a turning GIF and print files, [ready to upload](#share-your-model) to MakerWorld, Printables, Thangs and others.
+- **Publish:** make a folder with listing text, pictures, a turning GIF, print files, and assembly instructions as a movie and a PDF, [ready to upload](#share-your-model) to MakerWorld, Printables, Thangs and others.
 - **Automatic checks:** gaps, overlaps, printer fit, thin walls, overhangs and hinge movement.
 
 ## What you need
@@ -45,6 +49,7 @@ It runs on your own PC inside the GitHub Copilot app. Models are built with Free
 | GitHub Copilot app | Everything | [github.com/copilot](https://github.com/copilot) |
 | FreeCAD (tested with 26.3) | Everything | `winget install FreeCAD.FreeCAD` |
 | Bambu Studio **or** OrcaSlicer 2.5+ | Filament choice and print estimates | `winget install Bambulab.Bambustudio` or `winget install SoftFever.OrcaSlicer` |
+| FFmpeg (optional) | Assembly movies | `winget install Gyan.FFmpeg` |
 
 You don't need Node.js or npm. Without a slicer, everything except filament choice and estimates still works, and you can export 3MF or STL for any other one.
 
@@ -101,11 +106,15 @@ Open **Build it**, then **Publish**, and choose **Make the publish kit**. Or tel
 | `listing.txt` | Title, summary, description, part sizes, print settings, time and filament, assembly steps and tags, ready to paste |
 | `images` | Renders from several sides, the parts pulled apart, and each print plate |
 | `orbit.gif` | The model turning around. Lids, hinges and sliders move as it turns |
+| `assembly.mp4` | A movie of how it goes together: title page, what you need, each step with a caption, then the finished model. 1080p, no sound. Needs FFmpeg |
+| `assembly.pdf` | The same steps with pictures, to print or upload where a site takes PDFs |
 | `files` | The slicer project, an STL for each part, and a STEP file |
 | `photos` | Empty, for your own photos of the finished print |
 | `checklist.txt` | What's still to do, and what each site asks for |
 
-You upload it yourself and pick the license on each site. If you edit the text files, updating the kit won't overwrite them.
+The movie and PDF come from the design's assembly steps. If it has none, ask Copilot to write them. The movie is drawn and recorded on your graphics card, which usually takes 10 to 20 seconds. Untick it to skip it.
+
+You upload the kit yourself and pick the license on each site. If you edit any of its files, such as rearranging the plates in your slicer, updating the kit keeps your version and puts the new one beside it.
 
 Two things to know before you upload:
 
@@ -128,6 +137,7 @@ Two things to know before you upload:
 | "Update OrcaSlicer to version 2.5 or later" | Older versions can't prepare these prints from outside. `winget upgrade SoftFever.OrcaSlicer` gets the latest. |
 | "OrcaSlicer couldn't prepare this" | The rest of the message comes from OrcaSlicer. A few brands' built-in profiles have mistakes that stop it. Choose **Download**, **3MF for printing**, and open that in OrcaSlicer to see and fix the setting. |
 | Your slicer is somewhere unusual | Set `BAMBU_STUDIO` or `ORCA_SLICER` to the full path of its `.exe`. Portable copies of OrcaSlicer work too. |
+| No assembly movie | Install FFmpeg, then make the kit again. If it's somewhere unusual, set `FFMPEG` to the full path of `ffmpeg.exe`. On a PC without a graphics card it can take five minutes or more, so you may want to leave it out. |
 | "Could not launch" or "denied" the first time | Copilot needs your approval to start the extension. Approve it, then ask Copilot to "reload extensions", or start a new session. |
 | An update didn't change anything | Sessions that were already open keep running the old version. Ask Copilot to "reload extensions" and open 3D Builder again, or start a new session. The design menu shows which version is running. |
 | The canvas isn't offered | Start a new session, and check that `copilot plugin list` shows `3d-builder` without `[disabled]`. |
@@ -139,19 +149,19 @@ Two things to know before you upload:
 git clone https://github.com/VeryKross/Copilot3DBuilder
 cd Copilot3DBuilder
 npm start        # viewer at http://127.0.0.1:8791, designs in ./designs
-npm test         # needs FreeCAD; slicing tests also need a slicer
+npm test         # needs npm install and FreeCAD; some tests also need a slicer or FFmpeg
 ```
 
 This needs Node.js 22.15 or later. `npm install && npm run vendor` refreshes the bundled browser libraries.
 
 | Folder | Holds |
 |---|---|
-| `extensions/3d-builder` | The canvas: `extension.mjs`, `server.js`. Slicers: `slicers.js`, `profiles.js`, and `opc.js` for OrcaSlicer's packed profiles. Listing text: `publish.js` |
-| `extensions/3d-builder/engine` | FreeCAD side: building, checks, stress |
+| `extensions/3d-builder` | The canvas: `extension.mjs`, `server.js`. Slicers: `slicers.js`, `profiles.js`, and `opc.js` for OrcaSlicer's packed profiles. Publish kits: `publish.js` for text, `movie.js` for FFmpeg |
+| `extensions/3d-builder/engine` | FreeCAD side: building, checks, stress, the assembly PDF |
 | `extensions/3d-builder/viewer` | Browser side |
 | `extensions/3d-builder/examples` | Example designs |
 | `skills/3d-builder` | What Copilot is taught, including the [design reference](skills/3d-builder/kit.md) |
 
 ## License
 
-[MIT](LICENSE). Bundled libraries are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). FreeCAD, Bambu Studio and OrcaSlicer are separate programs with their own licenses. This project isn't affiliated with GitHub, FreeCAD, Bambu Lab or OrcaSlicer.
+[MIT](LICENSE). Bundled libraries are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). FreeCAD, Bambu Studio, OrcaSlicer and FFmpeg are separate programs with their own licenses. This project isn't affiliated with GitHub, FreeCAD, Bambu Lab or OrcaSlicer.

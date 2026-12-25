@@ -42,7 +42,7 @@ export class Stage {
   constructor(canvas, { studio = false } = {}) {
     this.canvas = canvas;
     this.studio = studio;   // off screen, for pictures: drawn only when asked, always on a light backdrop
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: studio ? 'high-performance' : 'default' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.localClippingEnabled = true;
@@ -410,7 +410,13 @@ export class Stage {
     for (let y = 0; y <= bd; y += 10) lines.push(0, y, 0, bw, y, 0);
     const grid = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(lines, 3)), new THREE.LineBasicMaterial({ color: this.studio ? '#8a929c' : '#59606a' }));
     grid.userData.own = true;
-    bed.add(slab, grid);
+    bed.add(slab, grid, this.layParts(plate));
+    return bed;
+  }
+
+  /** Parts lying the way they print, as {id, x, y, turned}. */
+  layParts(plate) {
+    const group = new THREE.Group();
     for (const item of plate) {
       const part = this.parts.get(item.id);
       const mesh = new THREE.Mesh(part.geometry, new THREE.MeshStandardMaterial({ color: part.data.color, roughness: 0.62 }));
@@ -420,9 +426,9 @@ export class Stage {
       if (item.turned) mesh.matrix.multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2));
       mesh.matrix.multiply(new THREE.Matrix4().set(...part.data.print.matrix));
       mesh.add(new THREE.LineSegments(part.lines.geometry, new THREE.LineBasicMaterial({ color: '#15171a', transparent: true, opacity: 0.5 })));
-      bed.add(mesh);
+      group.add(mesh);
     }
-    return bed;
+    return group;
   }
 
   snapshot() {

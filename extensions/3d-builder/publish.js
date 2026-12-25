@@ -18,13 +18,14 @@ export const SITES = [
     'STL files.'] },
   { name: 'Cults', url: 'https://cults3d.com', needs: [
     'The "Made with AI" box ticked if AI was used. Those models are hidden from search by default.',
-    'STL, 3MF or STEP files.'] },
+    'STL, 3MF or STEP files. It takes PDF instructions too.'] },
   { name: 'Thangs', url: 'https://thangs.com', needs: [
     'STL files if there are several parts. It takes 3MF for single parts only.',
     'Pictures or GIFs.'] },
   { name: 'Creality Cloud', url: 'https://www.crealitycloud.com', needs: [
     'A 3MF project saved by Creality Print. Open the STL files there to make one.',
-    'Up to 9 pictures.'] },
+    'Up to 9 pictures.',
+    'The PDF goes on afterwards, with "Add files" on the model\'s page.'] },
 ];
 
 export const WORDS = { title: 120, summary: 120, description: 10_000, tips: 4000, ai: 1500 };   // longest each may be
@@ -41,7 +42,7 @@ export function cleanWords(from = {}) {
     const tags = (Array.isArray(from.tags) ? from.tags : String(from.tags).split(',')).map((t) => String(t).replace(/^#/, '').trim().slice(0, 40)).filter(Boolean);
     out.tags = [...new Set(tags)].slice(0, 30);
   }
-  if (typeof from.printed === 'boolean') out.printed = from.printed;
+  for (const key of ['printed', 'movie']) if (typeof from[key] === 'boolean') out[key] = from[key];
   return out;
 }
 
@@ -100,10 +101,12 @@ export function listing(kit) {
 }
 
 /** What's left before this can go online, as [done, text]. */
-export function todo({ words, parts, steps, photos, imported, stale, made, note }) {
+export function todo({ words, parts, steps, photos, imported, stale, made, files, title, summary, notes = [] }) {
+  const renamed = made && files?.['assembly.pdf'] && (words.title !== title || words.summary !== summary);
   return [
     [!!made && !stale, stale ? 'The design has changed since this kit was made. Update it.' : 'Listing text, pictures, GIF and print files'],
-    note && [false, note],
+    renamed && !stale && [false, 'The title or summary has changed since the movie and PDF were made. Update the kit.'],
+    ...(made ? notes : []).map((note) => [false, note]),
     [words.description.length > words.summary.length, 'Describe it in more than one line: what it is, and who it\'s for'],
     [words.tags.length > 0, 'Add a few tags so people can find it'],
     parts.length > 1 && [steps.length > 0, steps.length ? 'Assembly steps' : 'No assembly steps yet. Ask Copilot to write them.'],
@@ -116,7 +119,8 @@ export function todo({ words, parts, steps, photos, imported, stale, made, note 
 }
 
 /** checklist.txt */
-export function checklist(kit) {
+export function checklist(kit, files) {
+  const has = (name) => files.includes(name);
   return `BEFORE YOU PUBLISH "${kit.words.title}"
 
 ${todo(kit).map((t) => `[${t.done ? 'x' : ' '}] ${t.text}`).join('\n')}
@@ -125,7 +129,7 @@ WHAT'S IN THIS FOLDER
 
 listing.txt   Copy each part into the site's form.
 images        Renders of the model and its print plates. 01-cover.png is the cover.
-orbit.gif     The model turning around once.
+orbit.gif     The model turning around once.${has('assembly.mp4') ? '\nassembly.mp4  A movie of how it goes together. It has no sound, so add music if you like.' : ''}${has('assembly.pdf') ? '\nassembly.pdf  The same steps with pictures, for people who want to print them.' : ''}
 files         The slicer project, an STL for each part, and a STEP file for other CAD programs.
 photos        Put your own photos of the finished print here.
 

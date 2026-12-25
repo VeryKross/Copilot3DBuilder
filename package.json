@@ -1,6 +1,6 @@
 {
   "name": "copilot-3d-builder",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "3D design workbench for GitHub Copilot. Only needed to develop the plugin; installing it doesn't require npm.",

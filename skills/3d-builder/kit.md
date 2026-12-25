@@ -44,7 +44,7 @@ These are FreeCAD shapes, so anything in FreeCAD's `Part` module works too: `imp
 
 - `shape` must be one solid, positioned where it sits in the assembled object. The whole object rests on z = 0.
 - `material`: PLA, PETG, ABS, ASA or TPU. Sets weight and strength.
-- `explode`: offset in mm when fully apart. Also the direction it slides in from during assembly.
+- `explode`: offset in mm when fully apart. It also sets how the part slides in during assembly: it comes apart from its neighbors the way their offsets differ. So move a pin with the panel it goes through, plus some more along its own hole.
 - `print_rot`: `((axis), degrees)` that turns it to its print position, such as `((1, 0, 0), 180)` for upside down.
 - `hulls`: optional list of simple convex shapes for physics. Worth giving for hollow parts; otherwise they're worked out from the mesh.
 - `make`: `"print"`, or `"buy"` for something ready-made that's worth showing, such as a bearing or a magnet.
@@ -66,7 +66,7 @@ Design(
 )
 ```
 
-Mention each part in the step where it's added. Steps without parts are fine for things like adding glue. `held` and `pushed` are points on faces; the nearest face is used.
+Steps are played in the canvas and become the assembly movie and PDF, so write them for someone with the printed parts in front of them: a short title, then one or two sentences. List each part in the step where it's added to what's already there. Parts in the same step that touch come together first, then move into place as one. For a different direction, give the step a `come_from=(x, y, z)` offset. Steps without parts are fine for things like adding glue. `held` and `pushed` are points on faces; the nearest face is used.
 
 ## Imported files
 

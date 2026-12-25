@@ -71,18 +71,18 @@ async function make() {
 }
 
 /** The server asked this window for pictures. */
-export async function sendPictures({ design, v, job, layout, bed, cover }) {
+export async function sendPictures({ design, v, job, layout, bed, cover, words, film }) {
   const send = async (name, blob) => {
     const res = await fetch(`/api/renders/${job}/${name}`, { method: 'POST', body: blob });
     if (!res.ok) throw new Error((await res.json()).error);
   };
-  let error;
+  let error, filmError;
   try {
     const model = await api('GET', `/designs/${design}/model${v ? `?v=${v}` : ''}`);
-    await shoot({ model, layout, bed, cover }, send, progress);
+    ({ filmError } = await shoot({ model, layout, bed, cover, words }, send, film && ((frames) => send('film', frames)), progress));
     progress('Finishing the files and text…');
   } catch (e) { console.error(e); error = e.message; }
-  await api('POST', `/renders/${job}`, { error });
+  await api('POST', `/renders/${job}`, { error, filmError });
 }
 
 // ---------- panel ----------
@@ -93,27 +93,31 @@ export function publishPanel(render) {
   redraw = render;
   if (!view.kit && !view.asked) load();
   if (view.problem) return [h('p', {}, view.problem)];
-  if (!view.kit) return [waiting('Loading…')];
-  const { words, made, todo, sites } = view.kit;
+  const making = view.busy && h('button', { class: 'primary working', disabled: true }, h('i', { class: 'spinner', 'aria-hidden': 'true' }), h('span', { id: 'making', role: 'status' }, view.busy));
+  if (!view.kit) return [making ? h('div', { class: 'stack' }, making) : waiting('Loading…')];
+  const { words, made, todo, sites, movie } = view.kit;
   const text = (key, label, rowsTall, props = {}) => {
     const value = Array.isArray(words[key]) ? words[key].join(', ') : words[key];
     const box = rowsTall ? h('textarea', { rows: rowsTall, oninput: () => type(key, box.value), ...props }, value)
       : h('input', { type: 'text', value, oninput: () => type(key, box.value), ...props });
     return h('label', {}, label, box);
   };
-  const count = (folder) => made.files.filter((f) => f.startsWith(folder)).length;
+  const count = (folder) => made.files.filter((f) => f.startsWith(folder)).length, has = (name) => made.files.includes(name);
+  const link = (name) => `/published/${app.id}/${name}?${encodeURIComponent(made.at)}`;
   return [
     h('p', {}, 'Gathers what model libraries like MakerWorld, Printables and Thangs ask for into one folder. You upload it yourself.'),
     h('h2', {}, 'Pictures and files'),
     h('p', {}, 'Turn the model first if you like: the cover picture uses the angle you see now.'),
-    h('div', { class: 'stack' }, view.busy ? h('button', { class: 'primary working', disabled: true }, h('i', { class: 'spinner', 'aria-hidden': 'true' }), h('span', { id: 'making', role: 'status' }, view.busy))
-      : h('button', { class: 'primary', onclick: make }, made ? 'Update the publish kit' : 'Make the publish kit')),
+    h('div', { class: 'stack' }, making || h('button', { class: 'primary', onclick: make }, made ? 'Update the publish kit' : 'Make the publish kit')),
+    movie === 'yes' && h('div', { class: 'words' }, h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: words.movie, disabled: !!view.busy, onchange: (e) => type('movie', e.target.checked) }), 'Include an assembly movie (takes longer)')),
     made && [
-      h('img', { class: 'orbit', src: `/published/${app.id}/orbit.gif?${encodeURIComponent(made.at)}`, alt: `${words.title}, turning around once` }),
-      h('p', {}, `${count('images/')} pictures, a GIF, ${count('files/')} print files, listing.txt and checklist.txt.`),
-      made.kept?.length > 0 && h('p', {}, `You had edited ${made.kept.join(' and ')}, so your version was kept. The new text is in ${made.kept.map((f) => f.replace('.txt', '-new.txt')).join(' and ')}.`),
+      h('img', { class: 'orbit', src: link('orbit.gif'), alt: `${words.title}, turning around once` }),
+      has('assembly.mp4') && h('video', { class: 'orbit', src: link('assembly.mp4'), controls: true, preload: 'metadata', 'aria-label': 'Assembly movie' }),
+      h('p', {}, `${count('images/')} pictures, a GIF, ${has('assembly.mp4') ? 'an assembly movie, ' : ''}${has('assembly.pdf') ? 'an assembly PDF, ' : ''}${count('files/')} print files, listing.txt and checklist.txt.`),
+      made.kept?.length > 0 && h('p', {}, `You had edited ${made.kept.join(' and ')}, so your version was kept. The new one is in ${made.kept.map((f) => f.replace(/(\.\w+)$/, '-new$1')).join(' and ')}.`),
       h('div', { class: 'stack' }, h('button', { onclick: () => api('POST', at('/publish/show'), {}).catch(oops) }, 'Open the folder')),
     ],
+    movie === 'no-ffmpeg' && h('p', {}, `Want a movie of how it goes together? Install FFmpeg by running "${/Mac/.test(navigator.platform) ? 'brew install ffmpeg' : 'winget install Gyan.FFmpeg'}" in a terminal, then make the kit again.`),
     h('h2', {}, 'Before you publish'), h('div', { id: 'todo' }, rows(todo)),
     h('h2', {}, 'Listing'),
     h('p', {}, `Ask Copilot to "write the listing for this design", or fill it in here. Sizes, print settings, times and assembly steps are added for you.${made ? ' Changes go straight into listing.txt.' : ''}`),
