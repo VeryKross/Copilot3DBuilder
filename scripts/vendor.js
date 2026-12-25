@@ -15,6 +15,8 @@ const files = {
   'three-mesh-bvh/LICENSE': 'bvh/LICENSE',
   '@dimforge/rapier3d-compat/dist/rapier.mjs': 'rapier/rapier.mjs',
   '@dimforge/rapier3d-compat/LICENSE': 'rapier/LICENSE',
+  'gifenc/dist/gifenc.esm.js': 'gifenc/gifenc.esm.js',
+  'gifenc/LICENSE.md': 'gifenc/LICENSE',
 };
 for (const [src, dest] of Object.entries(files)) {
   fs.mkdirSync(path.dirname(path.join(to, dest)), { recursive: true });

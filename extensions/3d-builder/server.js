@@ -7,8 +7,10 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
+import { createHash, randomUUID } from 'node:crypto';
 import { findTools, settingsFile } from './tools.js';
 import { PLAIN, Slicer } from './slicers.js';
+import { AI_NOTE, SITES, checklist, cleanWords, listing, summaryOf, todo } from './publish.js';
 
 const ROOT = import.meta.dirname;
 const EXAMPLES = path.join(ROOT, 'examples');
@@ -106,8 +108,9 @@ export async function startServer({ designs, port = 0 }) {
   // Slow jobs get their own FreeCAD, so the view and the print plates never queue behind them.
   const checker = new Worker();
   const solver = new Worker();
-  const listeners = new Set();
-  const emit = (event) => { for (const res of listeners) res.write(`data: ${JSON.stringify(event)}\n\n`); };
+  const listeners = new Map();   // open viewer -> the name it gave itself
+  const tell = (res, event) => res.write(`data: ${JSON.stringify(event)}\n\n`);
+  const emit = (event) => { for (const res of listeners.keys()) tell(res, event); };
   let origins = [];
 
   const locks = new Map();
@@ -151,12 +154,12 @@ export async function startServer({ designs, port = 0 }) {
     return metas.filter(Boolean).sort((a, b) => b.v - a.v);
   }
 
+  /** Everything that shapes a design, to tell whether two states of it are the same. */
+  const fingerprint = async (d) => JSON.stringify([(await fsp.readFile(path.join(d, 'design.py'), 'utf8')).replaceAll('\r\n', '\n'),
+    Object.entries(await valuesOf(d)).sort(), await editsOf(d)]);
+
   async function isDirty(dir, latest) {
-    if (!latest) return true;
-    const vdir = path.join(dir, 'versions', `v${latest.v}`);
-    const print = async (d) => JSON.stringify([(await fsp.readFile(path.join(d, 'design.py'), 'utf8')).replaceAll('\r\n', '\n'),
-      Object.entries(await valuesOf(d)).sort(), await editsOf(d)]);
-    return (await print(dir)) !== (await print(vdir));
+    return !latest || (await fingerprint(dir)) !== (await fingerprint(path.join(dir, 'versions', `v${latest.v}`)));
   }
 
   async function saveVersion(dir, note) {
@@ -225,12 +228,13 @@ export async function startServer({ designs, port = 0 }) {
     const spools = Object.fromEntries([...parts.values()].map((p) => [p.id, `${p.color}|${p.filament}`]));
     const out = await cad.call('export', { ...src, out_dir: folder, name: v ? `${id}-v${v}` : id,
       bed: printer.bed, avoid: printer.avoid || [], reach: printer.reach, tower: printer.tower, formats, spools, split, paper: paper === 'a4' ? 'a4' : 'letter' });
-    return { using, printer, parts, split, out };
+    return { using, printer, design, parts, split, out };
   }
 
   const stem = (id, v) => (v ? `${id}-v${v}` : id);
 
-  async function toProject(id, body, { slice, byColor, save }) {
+  /** Have the slicer prepare the plates. saveIn is the folder to keep the project in, if any. */
+  async function toProject(id, body, { slice, byColor, saveIn }) {
     const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), '3db-parts-'));
     try {
       const { using, printer, parts, out } = await plan(id, { ...body, byColor, formats: ['placed'] }, tmp);
@@ -242,14 +246,14 @@ export async function startServer({ designs, port = 0 }) {
         parts: plate.map((i) => ({ ...parts.get(i.id), stl: out.placed[i.id], x: i.x, y: i.y })),
       }));
       if (!plates.length) throw fail(422, 'This design has nothing to print');
-      const saveTo = save ? path.join(designDir(id), 'exports', `${stem(id, body.v)}-${using.id}.3mf`) : null;
-      if (saveTo) await fsp.mkdir(path.dirname(saveTo), { recursive: true });
+      const saveTo = saveIn ? path.join(saveIn, `${stem(id, body.v)}-${using.id}.3mf`) : null;
+      if (saveTo) await fsp.mkdir(saveIn, { recursive: true });
       return { using, printer, saveTo, ...(await using.project({ printer, plates, slice, saveTo })) };
     } catch (e) {
       const { tower } = await printerFor(id, await slicer());
       if (!tower || (tower.grow ?? 1) > 2 || !/(prime|wipe) tower is .*(outside|too close)/i.test(e.message)) throw e;
       tower.grow = (tower.grow ?? 1) * 1.4;   // it needed more room than expected; remembered for later layouts too
-      return toProject(id, body, { slice, byColor, save });
+      return toProject(id, body, { slice, byColor, saveIn });
     } finally {
       await fsp.rm(tmp, { recursive: true, force: true });
     }
@@ -270,6 +274,142 @@ export async function startServer({ designs, port = 0 }) {
       slicer: mine.using.name, printer: mine.printer.name, nozzle: mine.printer.nozzle, process: mine.printer.process.split(' @')[0], byColor,
       chosen: totals(mine.plates), other: other && !same ? totals(other.plates) : null,
     };
+  }
+
+  // ---------- publishing ----------
+
+  const kitDir = (id) => path.join(designDir(id), 'publish');
+  const recordOf = (id) => readJson(path.join(designDir(id), 'publish.json'), {});
+
+  /** Words for the listing: what was written for it, or else what the design says about itself. */
+  async function wordsOf(id, design, imported) {
+    const about = design.description || '';
+    return { title: design.title || titleOf(id), summary: summaryOf(about), description: about, tips: '', tags: [], ai: imported ? '' : AI_NOTE, printed: false, ...(await recordOf(id)).words };
+  }
+
+  const saveWords = async (id, words) => {
+    const now = await recordOf(id);
+    await writeJson(path.join(designDir(id), 'publish.json'), { ...now, words: { ...now.words, ...cleanWords(words) } });
+  };
+
+  async function kitFacts(id, design) {
+    const imported = fs.existsSync(path.join(designDir(id), 'source'));
+    const photos = (await fsp.readdir(path.join(kitDir(id), 'photos')).catch(() => [])).filter((f) => /\.(jpe?g|png|webp|heic|gif)$/i.test(f)).length;
+    return { words: await wordsOf(id, design, imported), parts: design.parts, steps: design.steps, supplies: design.supplies, imported, photos };
+  }
+
+  async function kitState(id) {
+    const { made } = await recordOf(id), facts = await kitFacts(id, await cad.call('parts', await source(id)));
+    const there = made && fs.existsSync(kitDir(id));
+    const stale = !!there && made.from !== hash(await fingerprint(designDir(id)));
+    return { words: facts.words, folder: kitDir(id), made: there ? { at: made.at, files: Object.keys(made.files), kept: made.kept } : null,
+      todo: todo({ ...facts, made: there, stale, note: there && made.note }), sites: SITES };
+  }
+
+  const hash = (data) => createHash('sha256').update(data).digest('hex');
+
+  /** Write the text files, except ones the user has edited: theirs stays, and the new text goes beside it. */
+  async function writeTexts(id, facts, before, files) {
+    const kept = [];
+    for (const [name, data] of [['listing.txt', listing(facts)], ['checklist.txt', checklist(facts)]]) {
+      const beside = name.replace('.txt', '-new.txt');
+      if (await isOurs(id, name, before)) {
+        files[name] = await put(id, name, data);
+        if (files[beside] && await isOurs(id, beside, before)) await fsp.rm(path.join(kitDir(id), beside), { force: true });
+        delete files[beside];
+        continue;
+      }
+      kept.push(name);
+      files[name] = before[name] || '';
+      files[beside] = await put(id, beside, data);
+    }
+    return kept;
+  }
+  async function put(id, name, data) {
+    const file = path.join(kitDir(id), name);
+    await fsp.mkdir(path.dirname(file), { recursive: true });
+    await fsp.writeFile(file, data);
+    return hash(data);
+  }
+  /** Is this file missing, or still exactly as it was written? */
+  async function isOurs(id, name, before) {
+    const data = await fsp.readFile(path.join(kitDir(id), name)).catch(() => null);
+    return !data || hash(data) === before[name];
+  }
+
+  /** Save edited words, and put them in the listing if there is one for this state of the design. */
+  async function editWords(id, words) {
+    await saveWords(id, words);
+    const { made } = await recordOf(id), design = await cad.call('parts', await source(id));
+    if (made && fs.existsSync(kitDir(id)) && made.from === hash(await fingerprint(designDir(id)))) {
+      const files = { ...made.files }, kept = await writeTexts(id, { ...await kitFacts(id, design), ...made, made: true }, made.files, files);
+      await writeJson(path.join(designDir(id), 'publish.json'), { ...await recordOf(id), made: { ...made, kept, files } });
+    }
+    return kitState(id);
+  }
+
+  /** Fill the publish folder. Nothing in it changes until every piece is ready. */
+  async function makeKit(id, { v, words, viewer, cover } = {}) {
+    if (words) await saveWords(id, words);
+    const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), '3db-kit-'));
+    try {
+      const from = hash(await fingerprint(v ? versionDir(designDir(id), v) : designDir(id)));
+      const files = path.join(tmp, 'files'), images = path.join(tmp, 'images');
+      await fsp.mkdir(images);
+      const { design, printer, split, out } = await plan(id, { v, formats: ['stl', 'step'] }, files);
+      const src = await source(id, v);
+      let note = null;
+      const jobs = await Promise.allSettled([   // let them all finish, so none is still writing when the folder is cleared away
+        render({ id, v, cover, layout: out.layout, bed: printer.bed.slice(0, 2) }, images, viewer),
+        toProject(id, { v }, { slice: true, byColor: split, saveIn: files }).catch((e) => { if (!e.status) throw e; note = e.message; return null; }),
+        checker.call('check', { ...src, bed: printer.bed, avoid: printer.avoid || [] }),
+      ]);
+      const failed = jobs.find((j) => j.status === 'rejected');
+      if (failed) throw failed.reason;
+      const [pictures, project, checks] = jobs.map((j) => j.value);
+      if (!project && out.layout.length) await plan(id, { v, formats: ['3mf'] }, files);
+      const hang = checks.find((c) => c.title === 'Prints without supports');
+      const print = project && { slicer: project.using.name, printer: project.printer.name, nozzle: project.printer.nozzle, process: project.printer.process.split(' @')[0], plates: project.plates };
+      const supports = hang && (hang.level === 'pass' ? 'none needed' : `turn them on for ${hang.detail.split('; ').map((d) => d.split(' has ')[0]).join(', ')}`);
+
+      const before = (await recordOf(id)).made?.files || {}, now = {};
+      for (const name of Object.keys(before)) if (await isOurs(id, name, before)) await fsp.rm(path.join(kitDir(id), name), { force: true });
+      for (const name of await fsp.readdir(files)) now[`files/${name}`] = await put(id, `files/${name}`, await fsp.readFile(path.join(files, name)));
+      for (const name of pictures) { const to = name.endsWith('.gif') ? name : `images/${name}`; now[to] = await put(id, to, await fsp.readFile(path.join(images, name))); }
+      const kept = await writeTexts(id, { ...await kitFacts(id, design), print, note, supports, made: true }, before, now);
+      await fsp.mkdir(path.join(kitDir(id), 'photos'), { recursive: true });
+      await writeJson(path.join(designDir(id), 'publish.json'), { ...await recordOf(id), made: { at: new Date().toISOString(), from, print, note, supports, kept, files: now } });
+      emit({ type: 'published', id });
+      return kitState(id);
+    } finally {
+      await fsp.rm(tmp, { recursive: true, force: true });
+    }
+  }
+
+  const renders = new Map();   // job -> what to do with the pictures it sends
+  /** Ask one open viewer for a set of pictures. Resolves to their names once they're all in the folder. */
+  function render(job, folder, viewer) {
+    const open = [...listeners], [to] = open.findLast(([, name]) => name === viewer) || open.at(-1) || [];
+    if (!to) throw fail(409, 'Open the 3D Builder canvas first');
+    const key = randomUUID(), names = [];
+    return new Promise((resolve, reject) => {
+      let timer;
+      const end = (finish, value) => { clearTimeout(timer); renders.delete(key); to.off('close', gone); finish(value); };
+      const wait = () => { clearTimeout(timer); timer = setTimeout(() => end(reject, fail(504, "The viewer didn't send the pictures. Keep 3D Builder open while they're made.")), 60_000); };
+      const gone = () => end(reject, fail(409, 'The viewer was closed before the pictures were ready'));
+      to.on('close', gone);
+      renders.set(key, {
+        save: async (name, data) => {
+          if (!/^[a-z0-9-]{1,60}\.(png|gif)$/.test(name)) throw fail(400, 'Bad picture name');
+          wait();
+          await fsp.writeFile(path.join(folder, name), data);
+          names.push(name);
+        },
+        done: (error) => (error ? end(reject, fail(422, `The pictures couldn't be made. ${error}`)) : end(resolve, names)),
+      });
+      wait();
+      tell(to, { type: 'render', job: key, ...job, id: undefined, design: job.id });
+    });
   }
 
   // ---------- routes ----------
@@ -332,7 +472,7 @@ export async function startServer({ designs, port = 0 }) {
       return { model, state: await state(id) };
     }),
     'POST /api/designs/:id/check': async (id, body) => {
-      const { bed, avoid = [] } = await printerFor(id);
+      const { bed, avoid = [] } = await printerFor(id, await slicer());
       return checker.call('check', { ...(await source(id, body.v)), bed, avoid });
     },
     'POST /api/designs/:id/stress': async (id, body) => solver.call('stress', {
@@ -417,9 +557,18 @@ export async function startServer({ designs, port = 0 }) {
       const settings = await readJson(path.join(designDir(id), 'print.json'), {});
       // Without a printer set up in the slicer there are no settings to include, so send just the parts.
       const files = await using.problem() ? [(await plan(id, { ...body, formats: ['3mf'] })).out['3mf']].flat()
-        : [(await toProject(id, body, { slice: false, byColor: splits(settings), save: true })).saveTo];
+        : [(await toProject(id, body, { slice: false, byColor: splits(settings), saveIn: path.join(designDir(id), 'exports') })).saveTo];
       if (!body.dryRun) using.open(files);
       return { opened: using.name, file: files[0] };
+    },
+    'GET /api/designs/:id/publish': (id) => kitState(id),
+    'PUT /api/designs/:id/publish': (id, body) => locked(`${id}/publish`, () => editWords(id, body)),
+    'POST /api/designs/:id/publish': (id, body) => locked(`${id}/publish`, () => makeKit(id, body)),
+    'POST /api/designs/:id/publish/show': async (id) => {
+      const folder = kitDir(id);
+      if (!fs.existsSync(folder)) throw fail(404, "There's no publish folder yet");
+      spawn(process.platform === 'darwin' ? 'open' : 'explorer.exe', [folder], { detached: true, stdio: 'ignore' }).unref();
+      return { folder };
     },
   };
 
@@ -476,7 +625,7 @@ export async function startServer({ designs, port = 0 }) {
   });
   const TYPES = {
     '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
-    '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.pdf': 'application/pdf', '.stl': 'model/stl', '.3mf': 'model/3mf', '.step': 'model/step',
+    '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.gif': 'image/gif', '.pdf': 'application/pdf', '.stl': 'model/stl', '.3mf': 'model/3mf', '.step': 'model/step',
   };
 
   async function sendFile(res, base, rel, headers = {}) {
@@ -512,13 +661,21 @@ export async function startServer({ designs, port = 0 }) {
     if (where === '/api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
       res.write(': hello\n\n');
-      listeners.add(res);
+      listeners.set(res, url.searchParams.get('viewer'));
       req.on('close', () => listeners.delete(res));
       return;
     }
     if (where === '/api/import' && req.method === 'POST') return json(await importFile(req, url.searchParams.get('name') || ''));
     if (where.startsWith('/api/pictures/') && req.method === 'POST') {
       await shots.get(where.slice(14))?.((await readBody(req)).image || '');
+      return json({});
+    }
+    const sent = /^\/api\/renders\/([\w-]+)(?:\/([^/]+))?$/.exec(where);
+    if (sent && req.method === 'POST') {
+      const job = renders.get(sent[1]);
+      if (!job) throw fail(404, 'Those pictures are no longer needed');
+      if (sent[2]) await job.save(sent[2], await readRaw(req, 60e6));
+      else job.done((await readBody(req)).error);
       return json({});
     }
     if (where.startsWith('/api/')) {
@@ -534,6 +691,8 @@ export async function startServer({ designs, port = 0 }) {
     if (req.method !== 'GET') throw fail(405, 'Not allowed');
     const file = /^\/files\/([^/]+)\/([^/\\]+)$/.exec(where);
     if (file) return sendFile(res, path.join(designDir(file[1]), 'exports'), file[2], { 'content-disposition': `attachment; filename="${file[2].replace(/["\r\n]/g, '')}"` });
+    const kit = /^\/published\/([^/]+)\/(orbit\.gif|images\/[\w-]+\.png)$/.exec(where);
+    if (kit) return sendFile(res, kitDir(kit[1]), kit[2]);
     return sendFile(res, path.join(ROOT, 'viewer'), where === '/' ? 'index.html' : where.slice(1));
   }
 

@@ -88,6 +88,14 @@ test('lists only the printers set up in OrcaSlicer, whatever shape their bed is'
   assert.equal(Math.round(round.round), 200);
   assert.ok(Math.hypot(...round.origin) <= 100.01, 'the usable square stays inside the circle');
 
+  // The checks have to use the chosen printer's bed, not a generic one.
+  put('designs/wide/design.py', 'from kit import *\nPARAMS = []\ndef build(p):\n    return Design(parts=[Part("a", "A", box(0, 0, 0, 260, 10, 10))])\n');
+  for (const [printer, level] of real.freecad ? [['acmeoneplus', 'pass'], ['acmeone', 'fail']] : []) {
+    await app.call('PUT /api/designs/:id/print', 'wide', { printer });
+    const checks = await app.call('POST /api/designs/:id/check', 'wide', {});
+    assert.equal(checks.find((c) => c.title === 'Fits the printer').level, level, printer);
+  }
+
   setUp('coarse', [['Acme', 'Acme One', '0.6']]);
   process.env.ORCA_SLICER_DATA = at('coarse');
   const [only, ...others] = (await setup()).printers;

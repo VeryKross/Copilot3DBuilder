@@ -1,5 +1,6 @@
-// Build it: print plates and filament, assembly steps, paper templates.
+// Build it: print plates and filament, assembly steps, paper templates, publishing.
 import { $, THREE, app, api, at, busy, fill, h, num, oops, segment, stage, toast, waiting, working } from './shared.js';
+import { forgetPublish, publishPanel } from './publish.js';
 
 const view = { part: 'print', step: 0, filaments: null, layout: null, problem: null, estimate: null, paper: 'letter' };
 let bedBox = null, timer = null, visit = 0, redraw = () => {};
@@ -13,7 +14,7 @@ const save = async (change) => { app.state.print = await api('PUT', at('/print')
 
 export async function enterBuild(render) {
   redraw = render;
-  if (view.part === 'print' && !printed().length) view.part = 'assemble';
+  if (['print', 'publish'].includes(view.part) && !printed().length) view.part = 'assemble';
   await show();
 }
 export function leaveBuild() {
@@ -26,7 +27,7 @@ export function leaveBuild() {
   for (const p of stage.parts.values()) p.node.visible = true;
   stage.explode = app.toggles.has('explode') ? 1 : 0;
 }
-export function forgetBuild() { Object.assign(view, { filaments: null, layout: null, problem: null, estimate: null, step: 0 }); }
+export function forgetBuild() { forgetPublish(); Object.assign(view, { filaments: null, layout: null, problem: null, estimate: null, step: 0 }); }
 
 async function show() {
   leaveBuild();
@@ -77,29 +78,8 @@ async function showBeds() {
   bedBox = new THREE.Box3();
   const across = Math.ceil(Math.sqrt(layout.length));
   layout.forEach((plate, i) => {
-    const bed = new THREE.Group();
+    const bed = stage.makeBed(plate, [bw, bd]);
     bed.position.set((i % across) * (bw + 40), -Math.floor(i / across) * (bd + 40), 0);
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(bw, bd, 3), new THREE.MeshStandardMaterial({ color: '#3a3f46', roughness: 0.9 }));
-    slab.position.set(bw / 2, bd / 2, -1.55);
-    slab.receiveShadow = true;
-    slab.userData.own = true;
-    const lines = [];
-    for (let x = 0; x <= bw; x += 10) lines.push(x, 0, 0, x, bd, 0);
-    for (let y = 0; y <= bd; y += 10) lines.push(0, y, 0, bw, y, 0);
-    const grid = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(lines, 3)), new THREE.LineBasicMaterial({ color: '#59606a' }));
-    grid.userData.own = true;
-    bed.add(slab, grid);
-    for (const item of plate) {
-      const part = stage.parts.get(item.id);
-      const mesh = new THREE.Mesh(part.geometry, new THREE.MeshStandardMaterial({ color: part.data.color, roughness: 0.62 }));
-      mesh.castShadow = mesh.receiveShadow = true;
-      mesh.matrixAutoUpdate = false;
-      mesh.matrix.makeTranslation(item.x + (item.turned ? part.data.print.size[1] : 0), item.y, 0.02);
-      if (item.turned) mesh.matrix.multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2));
-      mesh.matrix.multiply(new THREE.Matrix4().set(...part.data.print.matrix));
-      mesh.add(new THREE.LineSegments(part.lines.geometry, new THREE.LineBasicMaterial({ color: '#15171a', transparent: true, opacity: 0.5 })));
-      bed.add(mesh);
-    }
     stage.extras.add(bed);
     bedBox.expandByPoint(bed.position).expandByPoint(bed.position.clone().add(new THREE.Vector3(bw, bd, 30)));
   });
@@ -226,8 +206,8 @@ function templatePanel() {
 }
 
 export function buildPanel() {
-  const tabs = [printed().length && ['print', 'Print'], ['assemble', 'Assemble'], ['templates', 'Templates']].filter(Boolean);
+  const tabs = [printed().length && ['print', 'Print'], ['assemble', 'Assemble'], ['templates', 'Templates'], printed().length && ['publish', 'Publish']].filter(Boolean);
   const choose = segment('Build', tabs, view.part, (k) => { view.part = k; show().then(() => k !== 'print' && stage.view('iso')).catch(oops); });
   choose.classList.add('wide');
-  return [choose, view.part === 'print' ? printPanel() : view.part === 'assemble' ? assemblePanel() : templatePanel()];
+  return [choose, { print: printPanel, assemble: assemblePanel, templates: templatePanel, publish: () => publishPanel(() => redraw()) }[view.part]()];
 }

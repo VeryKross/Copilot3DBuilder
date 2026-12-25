@@ -7,6 +7,7 @@ These libraries are bundled in `extensions/3d-builder/viewer/vendor`, unmodified
 | three.js | 0.187.0 | MIT | https://github.com/mrdoob/three.js |
 | three-mesh-bvh | 0.10.1 | MIT | https://github.com/gkjohnson/three-mesh-bvh |
 | Rapier (`@dimforge/rapier3d-compat`) | 0.21.0 | Apache-2.0 | https://github.com/dimforge/rapier |
+| gifenc | 1.0.3 | MIT | https://github.com/mattdesl/gifenc |
 
 These programs are used if installed, and are not included:
 
@@ -14,4 +15,4 @@ These programs are used if installed, and are not included:
 |---|---|
 | [FreeCAD](https://www.freecad.org), with its bundled Gmsh and CalculiX | Building shapes, checks and stress estimates |
 | [Bambu Studio](https://github.com/bambulab/BambuStudio) | Filament profiles, print estimates and print projects |
-| [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) | Optional, for opening exported files |
+| [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) | The same, for people who use it instead |

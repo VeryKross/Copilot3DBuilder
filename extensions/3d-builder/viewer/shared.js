@@ -5,7 +5,7 @@ export const $ = (sel) => document.querySelector(sel);
 export const canvas = $('#view');
 export const stage = new Stage(canvas);
 export const app = {
-  id: null, state: null, model: null, setup: null, version: null, tab: 'design', tool: 'look', active: 'look',
+  id: null, viewer: crypto.randomUUID(), state: null, model: null, setup: null, version: null, tab: 'design', tool: 'look', active: 'look',
   toggles: new Set(), section: { axis: 'x', t: 0.5, flip: false }, measure: [], checks: null, printer: null, play: null,
 };
 window.builder = { app, stage };   // lets Copilot inspect the open page

@@ -325,14 +325,15 @@ function seconds(text = '') {
 function readTotals(gcode, result, spools) {
   const line = (re) => gcode.match(re)?.[1];
   const layers = Number(line(/total layers? (?:number|count)\s*[:=]\s*(\d+)/)) || null;
+  const settings = { layer: line(/^; layer_height = (.+)$/m), walls: line(/^; wall_loops = (.+)$/m), infill: line(/^; sparse_infill_density = (.+)$/m) };
   if (result) {
     const used = result.filaments.map((f) => ({ ...spools[f.id - 1], grams: f.total_used_g })).filter((f) => f.grams > 0);
-    return { seconds: result.total_predication, layers, changes: result.filament_change_times || 0, grams: used.reduce((n, f) => n + f.grams, 0), used };
+    return { seconds: result.total_predication, layers, settings, changes: result.filament_change_times || 0, grams: used.reduce((n, f) => n + f.grams, 0), used };
   }
   const used = (line(/^; filament used \[g\] = (.+)$/m) || '').split(',').map((g, i) => ({ ...spools[i], grams: Number(g) || 0 })).filter((f) => f.grams > 0);
   const tools = [...gcode.matchAll(/^T(\d{1,2})(?=[\s;]|$)/gm)].map((m) => Number(m[1])).filter((t) => t < spools.length);
   return {
-    seconds: seconds(line(/total estimated time: ([^\n;]+)/) || line(/^; estimated printing time \(normal mode\) = (.+)$/m)), layers,
+    seconds: seconds(line(/total estimated time: ([^\n;]+)/) || line(/^; estimated printing time \(normal mode\) = (.+)$/m)), layers, settings,
     changes: used.length > 1 ? tools.filter((t, i) => i && t !== tools[i - 1]).length : 0, grams: used.reduce((n, f) => n + f.grams, 0), used,
   };
 }

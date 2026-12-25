@@ -90,6 +90,24 @@
           "name": "export_files",
           "description": "Write files to the design's exports folder and return their paths.",
           "inputSchema": { "type": "object", "properties": { "design": { "type": "string" }, "formats": { "type": "array", "items": { "type": "string", "enum": ["3mf", "stl", "step", "pdf"] } } }, "required": ["design", "formats"] }
+        },
+        {
+          "name": "publish_kit",
+          "description": "Write a design's listing and gather it with pictures, a turning GIF and print files in its publish folder, ready for the user to upload to sites like MakerWorld or Printables. Doesn't upload anything. Returns what's still to do. Needs the canvas open.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "design": { "type": "string" },
+              "title": { "type": "string", "description": "Up to 120 characters." },
+              "summary": { "type": "string", "description": "One line, up to 120 characters." },
+              "description": { "type": "string", "description": "Plain text: what it is, who it's for, how it's used. Sizes, print settings, times, parts and assembly steps are added for you." },
+              "tips": { "type": "array", "items": { "type": "string" }, "description": "Printing tips for this model." },
+              "tags": { "type": "array", "items": { "type": "string" } },
+              "ai": { "type": "string", "description": "How AI was used. Has an honest default." },
+              "printed": { "type": "boolean", "description": "True only if the user says they have printed it and it works." }
+            },
+            "required": ["design"]
+          }
         }
       ]
     }

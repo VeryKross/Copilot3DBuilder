@@ -220,15 +220,27 @@ def build(source, values, edits=()):
 
 
 def list_parts(source, values, edits=()):
-    """Just enough about each part to plan a print, without the meshes."""
+    """Just enough to plan a print or write a listing, without the meshes."""
     meta, _, _, design = load(source, values, edits)
-    return {"title": meta.get("title"), "parts": [
-        {"id": p.id, "name": p.name, "color": p.color, "make": p.make, "size": print_placement(p)[1]}
-        for p in design.parts]}
+    return {
+        "title": meta.get("title"), "description": meta.get("description"),
+        "parts": [{"id": p.id, "name": p.name, "color": p.color, "make": p.make, "material": p.material,
+                   "notes": p.notes, "size": print_placement(p)[1]} for p in design.parts],
+        "steps": [asdict(s) for s in design.steps], "supplies": [asdict(s) for s in design.supplies]}
 
 
 def check(source, values, bed, edits=(), avoid=()):
-    _, _, _, design = load(source, values, edits)
+    """Checks for a design on this bed. They can take a while, so they're kept until the design changes."""
+    design = load(source, values, edits)[3]
+    if not hasattr(design, "checked"):
+        design.checked = {}
+    key = json.dumps([bed, avoid])
+    if key not in design.checked:
+        design.checked[key] = run_checks(design, bed, avoid)
+    return design.checked[key]
+
+
+def run_checks(design, bed, avoid):
     printed = [p for p in design.parts if p.make == "print"]
     out = []
 

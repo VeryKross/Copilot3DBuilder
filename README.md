@@ -1,6 +1,8 @@
 # 3D Builder for GitHub Copilot
 
-Describe an object, and Copilot designs it in 3D beside your chat. Adjust it with sliders, test it, then print it or build it from wood.
+Describe an object, and Copilot designs it in the 3D Builder canvas next to your chat. Adjust it with sliders, test how it behaves, then send it to your slicer, ready to 3D print.
+
+![A blue box with an orange lid turning around while the lid opens and closes](docs/images/orbit.gif)
 
 It runs on your own PC inside the GitHub Copilot app. Models are built with FreeCAD, and prints are prepared with Bambu Studio or OrcaSlicer, whichever you use.
 
@@ -22,13 +24,18 @@ It runs on your own PC inside the GitHub Copilot app. Models are built with Free
 
 ![Build it view: base, lid and hinge pin on separate print plates, with time and filament compared against one shared plate](docs/images/build-it.png)
 
+**Publish:** get everything a model library asks for in one folder.
+
+![Publish view: a turning GIF of the box, and a list of what's done and what's left before sharing it](docs/images/publish.png)
+
 ## What it does
 
 - **Design:** Copilot writes models with named sizes you can drag. Measure, slice through, pull apart, edit by hand, or click a spot and leave a note for Copilot to act on.
 - **Import:** drop in a STEP, STL, 3MF, OBJ, SVG or DXF file.
 - **Test:** see a stress heat map, or try it with simulated physics: open the lid, drop in marbles, tilt the table.
 - **Print:** choose from the printers and filaments in your own Bambu Studio or OrcaSlicer. Multicolor designs get **one plate per color** by default, so the printer never stops to swap filament. For the example box on a Bambu Lab P1P that means 1 h 36 min and 56 g, instead of 4 h 11 min and 99 g on a single plate. Have a multi-tool printer? Choose **All together**.
-- **Build:** follow animated assembly steps, or print full-size paper templates for wood and cardboard.
+- **Assemble:** follow animated assembly steps, or print a full-size paper outline to check a size or mark screw holes.
+- **Publish:** make a folder with listing text, pictures, a turning GIF and print files, [ready to upload](#share-your-model) to MakerWorld, Printables, Thangs and others.
 - **Automatic checks:** gaps, overlaps, printer fit, thin walls, overhangs and hinge movement.
 
 ## What you need
@@ -74,7 +81,7 @@ Open any project or chat in the Copilot app and try one of these:
 
 > Use 3D Builder to design a headphone hook that clips onto a 25 mm desk. I'll print it in PLA.
 
-> Use 3D Builder to make a wall shelf 60 cm wide. I have a saw and a drill.
+> Use 3D Builder to make a wall-mounted holder for four paintbrushes, with two screw holes.
 
 Then:
 
@@ -84,6 +91,26 @@ Then:
 4. In **Build it**, pick your printer, filament and plates, then choose **Open in Bambu Studio** or **Open in OrcaSlicer**.
 
 Designs are saved in a `designs` folder in your project, or in `Documents\3D Builder` for chats without one. Each is a small Python file you can keep in Git.
+
+## Share your model
+
+Open **Build it**, then **Publish**, and choose **Make the publish kit**. Or tell Copilot "write the listing for this design". You get a `publish` folder inside the design's folder:
+
+| | Holds |
+|---|---|
+| `listing.txt` | Title, summary, description, part sizes, print settings, time and filament, assembly steps and tags, ready to paste |
+| `images` | Renders from several sides, the parts pulled apart, and each print plate |
+| `orbit.gif` | The model turning around. Lids, hinges and sliders move as it turns |
+| `files` | The slicer project, an STL for each part, and a STEP file |
+| `photos` | Empty, for your own photos of the finished print |
+| `checklist.txt` | What's still to do, and what each site asks for |
+
+You upload it yourself and pick the license on each site. If you edit the text files, updating the kit won't overwrite them.
+
+Two things to know before you upload:
+
+- **Some sites want real photos.** MakerWorld asks for at least three of the finished print.
+- **Most sites want to know if AI was used.** The listing says so by default. Some sites label or hide AI-made models, and the rules change often, so check them as you upload.
 
 ## Good to know
 
@@ -119,7 +146,7 @@ This needs Node.js 22.15 or later. `npm install && npm run vendor` refreshes the
 
 | Folder | Holds |
 |---|---|
-| `extensions/3d-builder` | The canvas: `extension.mjs`, `server.js`. Slicers: `slicers.js`, `profiles.js`, and `opc.js` for OrcaSlicer's packed profiles |
+| `extensions/3d-builder` | The canvas: `extension.mjs`, `server.js`. Slicers: `slicers.js`, `profiles.js`, and `opc.js` for OrcaSlicer's packed profiles. Listing text: `publish.js` |
 | `extensions/3d-builder/engine` | FreeCAD side: building, checks, stress, templates |
 | `extensions/3d-builder/viewer` | Browser side |
 | `extensions/3d-builder/examples` | Example designs |

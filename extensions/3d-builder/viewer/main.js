@@ -3,6 +3,7 @@ import { Playground } from './playground.js';
 import { clickEdit, closeEdit, editOptions, editsPanel, setEditHandler } from './edit.js';
 import { clickStress, enterStress, leaveStress, resetStress, stressOptions, stressPanel } from './stress.js';
 import { buildBox, buildPanel, enterBuild, forgetBuild, leaveBuild } from './build.js';
+import { kitChanged, sendPictures } from './publish.js';
 // ---------- loading ----------
 
 async function open(id) {
@@ -665,7 +666,7 @@ async function picture({ id, shot, options: o }) {
 // ---------- live updates and start ----------
 
 function listen() {
-  const events = new EventSource('/api/events');
+  const events = new EventSource(`/api/events?viewer=${app.viewer}`);
   let lost = false;
   events.onopen = () => { if (lost) { lost = false; refresh().catch(oops); } };
   events.onerror = () => { lost = true; banner('bad', '3D Builder stopped. Ask Copilot to open it again.'); };
@@ -680,10 +681,12 @@ function listen() {
         if (app.tab === 'build' && app.model) await enterTab('build');
       }
       else if (e.type === 'picture') await picture(e);
+      else if (e.type === 'render') await sendPictures(e);
       else if (e.type === 'show') { await reloadSetup(); await open(e.id); }
       if (e.id !== app.id) return;
       if (e.type === 'design' && !app.version) await refresh();
       else if (e.type === 'comments') await reloadNotes();
+      else if (e.type === 'published') kitChanged();
       else if (e.type === 'versions') { app.state = await api('GET', at()); renderVersion(); }
     } catch (err) { oops(err); }
   };

@@ -1,0 +1,115 @@
+// The publish kit. A stand-in for the viewer sends the pictures; the text, files and bookkeeping are real.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { cleanWords, listing, summaryOf } from '../extensions/3d-builder/publish.js';
+import { startServer } from '../extensions/3d-builder/server.js';
+import { findTools } from '../extensions/3d-builder/tools.js';
+
+const cad = { skip: findTools().freecad ? false : 'FreeCAD is not installed' };
+const folder = fs.mkdtempSync(path.join(os.tmpdir(), '3db-publish-'));
+const kit = (...bits) => path.join(folder, 'stand', 'publish', ...bits);
+const read = (name) => fs.readFileSync(kit(name), 'utf8');
+const design = (width) => `from kit import *
+META = {"title": "Desk stand", "description": "Holds a tablet upright. Made for small desks."}
+PARAMS = []
+def build(p):
+    return Design(parts=[Part("base", "Base", box(0, 0, 0, ${width}, 40, 5), notes="Prints flat."), Part("prop", "Prop", box(0, 50, 0, 60, 55, 30))],
+                  steps=[Step("Slot the prop in", "It clicks.", ["prop"])], supplies=[Supply("Rubber feet", "4", "optional")])
+`;
+let app, close;
+
+/** Listens like an open canvas, and answers a request for pictures. */
+async function openViewer(answer) {
+  const stop = new AbortController();
+  const { body } = await fetch(`${app.url}/api/events?viewer=test`, { signal: stop.signal });
+  (async () => {
+    for await (const chunk of body.pipeThrough(new TextDecoderStream())) {
+      for (const line of chunk.split('\n').filter((l) => l.startsWith('data: '))) { const e = JSON.parse(line.slice(6)); if (e.type === 'render') await answer(e); }
+    }
+  })().catch(() => {});
+  return () => stop.abort();
+}
+const post = (url, body) => fetch(app.url + url, { method: 'POST', body });
+const sends = (...names) => async (e) => { for (const n of names) await post(`/api/renders/${e.job}/${n}`, 'picture'); await post(`/api/renders/${e.job}`, '{}'); };
+
+before(async () => {
+  Object.assign(process.env, { COPILOT_HOME: path.join(folder, '.home'), BAMBU_STUDIO: 'missing', ORCA_SLICER: 'missing' });
+  app = await startServer({ designs: folder });
+  fs.mkdirSync(path.join(folder, 'stand'));
+  fs.writeFileSync(path.join(folder, 'stand', 'design.py'), design(80));
+});
+after(() => {
+  close?.();
+  app.close();
+  fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+});
+const make = (body = {}) => app.call('POST /api/designs/:id/publish', 'stand', body);
+const open = (state) => state.todo.filter((t) => !t.done).map((t) => t.text).join(' | ');
+
+test('a kit needs an open viewer, then gathers text, pictures and files', cad, async () => {
+  await assert.rejects(make(), /Open the 3D Builder canvas first/);
+  assert.ok(!fs.existsSync(kit()));
+  close = await openViewer(sends('01-cover.png', '02-plate.png', 'orbit.gif'));
+  const state = await make({ words: { tags: ['#Desk', 'tablet', 'tablet'], tips: ['Use a brim'] } });
+  assert.deepEqual(state.made.files.sort(), ['checklist.txt', 'files/stand-base.stl', 'files/stand-prop.stl', 'files/stand.3mf', 'files/stand.step',
+    'images/01-cover.png', 'images/02-plate.png', 'listing.txt', 'orbit.gif']);
+  for (const text of ['Desk stand', 'Holds a tablet upright.\n', '- Base: 80 x 40 x 5 mm. Prints flat.', '- Rubber feet: 4 (optional)', '1. Slot the prop in. It clicks.', 'Desk, tablet\n', '- Use a brim', 'GitHub Copilot']) assert.ok(read('listing.txt').includes(text), text);
+  assert.ok(!/Time and filament|I have printed/.test(read('listing.txt')), 'nothing is claimed that nobody checked');
+  assert.match(open(state), /Install Bambu Studio or OrcaSlicer.*0 of 3.*license/);
+});
+
+test('words saved later reach the listing, but never over the user\'s own edits', cad, async () => {
+  const save = (words) => app.call('PUT /api/designs/:id/publish', 'stand', words);
+  await save({ title: 'Tablet stand' });
+  assert.match(read('listing.txt'), /^TITLE\nTablet stand\n/);
+  fs.appendFileSync(kit('listing.txt'), 'My own line\n');
+  fs.writeFileSync(kit('photos', 'front.JPG'), 'photo');
+  const { made } = await save({ printed: true });
+  assert.deepEqual(made.kept, ['listing.txt']);
+  assert.ok(read('listing.txt').endsWith('My own line\n') && read('listing-new.txt').includes('I have printed this'));
+  assert.match(read('checklist.txt'), /\[x\] Print it[^]*1 of 3/);
+  fs.rmSync(kit('listing.txt'));
+  await save({ printed: false });
+  assert.ok(fs.existsSync(kit('listing.txt')) && !fs.existsSync(kit('listing-new.txt')));
+});
+
+test('a changed design is flagged, and updating replaces old files but not photos', cad, async () => {
+  fs.writeFileSync(path.join(folder, 'stand', 'design.py'), design(90));
+  assert.match(open(await app.call('GET /api/designs/:id/publish', 'stand')), /has changed since/);
+  close();
+  close = await openViewer((e) => post(`/api/renders/${e.job}`, JSON.stringify({ error: 'No graphics' })));
+  await assert.rejects(make({ viewer: 'test' }), /No graphics/);
+  assert.ok(read('listing.txt').includes('80 x 40') && fs.existsSync(kit('images', '02-plate.png')), 'a failed update leaves the old kit alone');
+  close();
+  close = await openViewer(sends('01-cover.png', 'orbit.gif'));
+  const state = await make({ viewer: 'test' });
+  assert.doesNotMatch(open(state), /has changed since/);
+  assert.ok(read('listing.txt').includes('90 x 40') && !fs.existsSync(kit('images', '02-plate.png')) && fs.existsSync(kit('photos', 'front.JPG')));
+});
+
+test('the listing gives the slicer\'s numbers, and words are kept within what sites take', () => {
+  const plate = (name, seconds, grams) => ({ name, seconds, grams, used: [{ filament: 'Generic PLA @X1' }], settings: { layer: '0.2', walls: '2', infill: '15%' } });
+  const text = listing({ words: { title: 'T', summary: '', description: '', tips: '', tags: [], ai: '' }, steps: [], supplies: [], supports: 'none needed',
+    parts: [{ name: 'Rod', make: 'buy', material: 'Steel', size: [5, 5, 200] }],
+    print: { slicer: 'OrcaSlicer', printer: 'K1', nozzle: '0.4', process: 'Standard', plates: [plate('Lid', 3900, 20.4), plate('Pin', 240, 0.3)] } });
+  assert.equal(text, `TITLE
+T
+
+PRINT SETTINGS
+- Printer: K1, 0.4 mm nozzle
+- Profile: Standard (0.2 mm layers, 2 walls, 15% infill)
+- Filament: Generic PLA
+- Supports: none needed
+- Time and filament: about 1 h 9 min and 21 g, as estimated by OrcaSlicer
+  - Plate 1, Lid: 1 h 5 min, 20 g
+  - Plate 2, Pin: 4 min, under 1 g
+
+YOU ALSO NEED
+- Rod: 5 x 5 x 200 mm, Steel
+`);
+  assert.equal(cleanWords({ summary: 'x'.repeat(500) }).summary.length, 120);
+  assert.equal(summaryOf(`${'word '.repeat(40)}. Short.`), '');
+});

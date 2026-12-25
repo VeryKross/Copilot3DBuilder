@@ -39,8 +39,9 @@ export class Stage {
   section = null;
   onRender = () => {};
 
-  constructor(canvas) {
+  constructor(canvas, { studio = false } = {}) {
     this.canvas = canvas;
+    this.studio = studio;   // off screen, for pictures: drawn only when asked, always on a light backdrop
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
@@ -79,6 +80,14 @@ export class Stage {
       side: THREE.DoubleSide }));
     this.glow.visible = false;
 
+    if (studio) {
+      this.scene.background = new THREE.Color('#eef0f2');
+      this.edgeColor = '#2a2f36';
+      this.ground.material.opacity = 0.16;
+      this.scene.environmentIntensity = 0.75;
+      this.renderer.setPixelRatio(1);
+      return;
+    }
     const theme = () => {
       this.scene.background = new THREE.Color(isDark() ? '#24282d' : '#e9ecef');
       this.edgeColor = isDark() ? '#0c0d0f' : '#2a2f36';
@@ -103,7 +112,7 @@ export class Stage {
   }
 
   invalidate() {
-    if (this.queued) return;
+    if (this.queued || this.studio) return;
     this.queued = true;
     requestAnimationFrame(() => { this.queued = false; this.render(); });
   }
@@ -389,10 +398,37 @@ export class Stage {
     this.root.add(this.grid);
   }
 
+  /** A print bed with parts laid on it, as {id, x, y, turned}. Everything marked "own" is the caller's to dispose. */
+  makeBed(plate, [bw, bd]) {
+    const bed = new THREE.Group();
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(bw, bd, 3), new THREE.MeshStandardMaterial({ color: '#3a3f46', roughness: 0.9 }));
+    slab.position.set(bw / 2, bd / 2, -1.55);
+    slab.receiveShadow = true;
+    slab.userData.own = true;
+    const lines = [];
+    for (let x = 0; x <= bw; x += 10) lines.push(x, 0, 0, x, bd, 0);
+    for (let y = 0; y <= bd; y += 10) lines.push(0, y, 0, bw, y, 0);
+    const grid = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(lines, 3)), new THREE.LineBasicMaterial({ color: this.studio ? '#8a929c' : '#59606a' }));
+    grid.userData.own = true;
+    bed.add(slab, grid);
+    for (const item of plate) {
+      const part = this.parts.get(item.id);
+      const mesh = new THREE.Mesh(part.geometry, new THREE.MeshStandardMaterial({ color: part.data.color, roughness: 0.62 }));
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      mesh.matrix.makeTranslation(item.x + (item.turned ? part.data.print.size[1] : 0), item.y, 0.02);
+      if (item.turned) mesh.matrix.multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2));
+      mesh.matrix.multiply(new THREE.Matrix4().set(...part.data.print.matrix));
+      mesh.add(new THREE.LineSegments(part.lines.geometry, new THREE.LineBasicMaterial({ color: '#15171a', transparent: true, opacity: 0.5 })));
+      bed.add(mesh);
+    }
+    return bed;
+  }
+
   snapshot() {
     this.render();
     return this.canvas.toDataURL('image/png');
   }
 }
 
-export { THREE };
+export { THREE, VIEWS };

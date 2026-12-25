@@ -72,6 +72,10 @@ const handlers = {
   save_version: (app, { design, note }) => app.call('POST /api/designs/:id/versions', design, { note }),
   finish_note: (app, { design, note, reply }) => app.call('PATCH /api/designs/:id/comments/:cid', design, { status: 'done', reply }, null, note),
   export_files: async (app, { design, formats }) => (await app.call('POST /api/designs/:id/export', design, { formats })).files.map((f) => f.path),
+  publish_kit: async (app, { design, ...words }) => {
+    const { folder, made, todo } = await app.call('POST /api/designs/:id/publish', design, { words });
+    return { folder, files: made.files, keptUserEdits: made.kept, toDo: todo.filter((t) => !t.done).map((t) => t.text) };
+  },
 };
 
 await joinSession({ canvases: { definitions: [createCanvas({

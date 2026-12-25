@@ -1,6 +1,6 @@
 ---
 name: 3d-builder
-description: Design physical objects in 3D and get them ready to print or build, using the 3D Builder canvas and FreeCAD. Use when the user wants to design, change, test, print or export a 3D part, enclosure, bracket, box, hinge, gear, stand, toy or piece of furniture; import a STEP, STL, 3MF, OBJ, SVG or DXF file; run a stress test; split a print by color for Bambu Studio or OrcaSlicer; or apply change notes from the canvas.
+description: Design physical objects in 3D and get them ready to 3D print, using the 3D Builder canvas and FreeCAD. Use when the user wants to design, change, test, print, export or publish a 3D part, enclosure, bracket, box, hinge, gear, stand or toy; import a STEP, STL, 3MF, OBJ, SVG or DXF file; run a stress test; split a print by color for Bambu Studio or OrcaSlicer; write a listing or gather pictures and files for MakerWorld, Printables, Thingiverse, Cults, Thangs or Creality Cloud; or apply change notes from the canvas.
 ---
 
 # 3D Builder
@@ -16,7 +16,7 @@ Read `kit.md` in this skill's folder before writing or changing a `design.py`. I
 
 ## Make something new
 
-1. **Settle what matters.** You need its purpose, the sizes it must fit, and how it will be made. Ask only about what would change the design, all at once. Otherwise pick sensible values and say what you picked.
+1. **Settle what matters.** You need its purpose and the sizes it must fit. Assume it will be 3D printed unless the user says otherwise. Ask only about what would change the design, all at once. Otherwise pick sensible values and say what you picked.
 2. **Create it** with `create_design`, starting from an example when one is close, then edit the returned file. The canvas reloads by itself.
 3. **Check it** with `check_design`. Fix every `fail`. Fix each `warn` or tell the user why it's acceptable.
 4. **Look at it.** Call `look` from at least `iso`, `back` and one `section`, and view the pictures. If parts move, look with joints part-way. Checks can't tell you that something is ugly, on the wrong side or missing.
@@ -45,7 +45,18 @@ If a note is ambiguous, make the likely change and say how you read it.
 - **Strength:** layers pull apart easily. Turn parts so the load runs along the layers.
 - **Color:** the canvas prints one plate per color by default, which avoids filament swaps. So make differently colored areas separate parts where that's practical, rather than one part in several colors.
 - **Size:** split anything larger than the printer bed, with pins or tabs to line the pieces up.
-- **Wood and sheet:** use `make="cut"` with real board thicknesses. The canvas makes a cut list and full-size paper templates.
+- **Bought or cut parts:** only when the user asks for them. Use `make="buy"`, or `make="cut"` with real board thicknesses for wood and sheet.
+
+## Get it ready to share
+
+When the user wants to publish a design or asks for a listing:
+
+1. Read it with `get_design` and look at it, so the words match the model.
+2. Call `publish_kit` with a title, a one-line summary, a description, printing tips and tags. Write as the designer, in plain text. Sizes, print settings, times, parts and assembly steps are added for you, so don't repeat them.
+3. Only say what you know. Don't claim it's been printed, tested, strong or food safe unless the user told you. Set `printed` only when they say they've printed it and it works.
+4. View a few of the pictures and fix anything misleading, then give the user the folder and what's in `toDo`.
+
+They upload it themselves and pick the license. Don't do either for them. Keep the note about AI: several sites require it, and unlabeled models can be removed. If `keptUserEdits` lists a file, the user had edited it, so the new text is beside it in a `-new.txt` file.
 
 ## Be straight about limits
 
