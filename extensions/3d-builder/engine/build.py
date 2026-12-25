@@ -25,6 +25,7 @@ MIN_WALL = 0.8
 OVERHANG_DEG = 45
 MIN_OVERHANG = 40      # mm²; smaller patches droop harmlessly
 BRIDGE_RADIUS = 4      # horizontal holes up to this radius print fine unsupported
+MAX_BRIDGE = 10        # flat ceilings no wider than this between two walls do too
 PLATE_GAP = 6
 PLATE_MARGIN = 8
 ZONE_GAP = 2            # space left around areas the printer can't print on
@@ -364,6 +365,7 @@ def thinnest_wall(tris, rays=1500):
 
 def overhang_area(shape):
     total = 0.0
+    solid, walls = None, {}
     for face in shape.Faces:
         if type(face.Surface).__name__ == "Cylinder" and face.Surface.Radius <= BRIDGE_RADIUS \
                 and is_hole(face):
@@ -374,8 +376,64 @@ def overhang_area(shape):
         t, n, area = normals_of(np.array([(p.x, p.y, p.z) for p in pts])[np.array(tris)])
         steep = n[:, 2] < -math.sin(math.radians(OVERHANG_DEG)) - 0.02
         on_bed = t[:, :, 2].max(axis=1) < 0.05
-        total += float(area[steep & ~on_bed].sum())
+        hanging = steep & ~on_bed
+        if hanging.any() and (n[hanging][:, 2] < -0.999).all():     # a flat ceiling, which may be a bridge
+            solid = mesh_triangles(shape) if solid is None else solid
+            h = round(float(t[hanging][:, :, 2].mean()) - 0.15, 3)   # just below it
+            if h not in walls:
+                walls[h] = outline_at(solid, h)
+            spots, each = sample(t[hanging])
+            total += float(each[~bridged(spots, walls[h])].sum())
+        else:
+            total += float(area[hanging].sum())
     return total
+
+
+def outline_at(tris, h):
+    """Where a mesh crosses height h, as 2D line segments."""
+    d = tris[:, :, 2] - h
+    d = np.where(d == 0, 1e-9, d)
+    keep = (d.min(axis=1) < 0) & (d.max(axis=1) > 0)
+    t, d = tris[keep], d[keep]
+    ends, crossed = [], []
+    for i, j in ((0, 1), (1, 2), (2, 0)):
+        with np.errstate(divide="ignore", invalid="ignore"):
+            k = (d[:, i] / (d[:, i] - d[:, j]))[:, None]
+            ends.append(t[:, i, :2] + (t[:, j, :2] - t[:, i, :2]) * k)
+        crossed.append(d[:, i] * d[:, j] < 0)
+    return np.stack(ends, axis=1)[np.stack(crossed, axis=1)].reshape(-1, 2, 2)
+
+
+def sample(tris):
+    """Split triangles until they're small, and return each one's centre and area."""
+    limit = min(max(math.sqrt(normals_of(tris)[2].sum()) / 10, 1.5), 10)
+    while np.linalg.norm(tris - np.roll(tris, 1, axis=1), axis=2).max() > limit:
+        a, b, c = tris[:, 0], tris[:, 1], tris[:, 2]
+        ab, bc, ca = (a + b) / 2, (b + c) / 2, (c + a) / 2
+        tris = np.concatenate([np.stack(q, axis=1) for q in ((a, ab, ca), (ab, b, bc), (ca, bc, c), (ab, bc, ca))])
+    tris, _, area = normals_of(tris)
+    return tris.mean(axis=1)[:, :2], area
+
+
+def bridged(spots, walls):
+    """Which spots have a wall on two opposite sides, close enough together to bridge between."""
+    ok = np.zeros(len(spots), bool)
+    if not len(walls):
+        return ok
+    along = walls[:, 1] - walls[:, 0]
+    for start in range(0, len(spots), 500):
+        gap = walls[None, :, 0] - spots[start:start + 500, None]
+        for angle in np.arange(8) * math.pi / 8:
+            u = np.array([math.cos(angle), math.sin(angle)])
+            with np.errstate(divide="ignore", invalid="ignore"):
+                cross = u[0] * along[:, 1] - u[1] * along[:, 0]
+                far = (gap[..., 0] * along[:, 1] - gap[..., 1] * along[:, 0]) / cross
+                at = (gap[..., 0] * u[1] - gap[..., 1] * u[0]) / cross
+                hit = (np.abs(cross) > 1e-9) & (at >= 0) & (at <= 1)
+            ahead = np.where(hit & (far > 0), far, np.inf).min(axis=1)
+            behind = np.where(hit & (far < 0), -far, np.inf).min(axis=1)
+            ok[start:start + 500] |= ahead + behind <= MAX_BRIDGE
+    return ok
 
 
 # ---------- plates and files ----------

@@ -41,7 +41,7 @@ If a note is ambiguous, make the likely change and say how you read it.
 
 - **Fit:** leave 0.2 to 0.3 mm between parts that move or slot together, 0.1 mm for a press fit. Holes print slightly small. Make the clearance a named size so it can be tuned.
 - **Walls:** 1.2 mm at least, 2 to 3 mm for anything handled. Multiples of 0.4 mm suit a standard nozzle.
-- **Supports:** set `print_rot` so overhangs stay within 45 degrees. Brace anything that sticks out with a 45-degree web. Chamfer edges on the bed and fillet inside corners that carry load.
+- **Supports:** set `print_rot` so overhangs stay within 45 degrees. Brace anything that sticks out with a 45-degree web. Flat ceilings up to 10 mm across are fine if walls hold them up on two opposite sides, as in a slot. Chamfer edges on the bed and fillet inside corners that carry load.
 - **Strength:** layers pull apart easily. Turn parts so the load runs along the layers.
 - **Color:** the canvas prints one plate per color by default, which avoids filament swaps. So make differently colored areas separate parts where that's practical, rather than one part in several colors.
 - **Size:** split anything larger than the printer bed, with pins or tabs to line the pieces up.

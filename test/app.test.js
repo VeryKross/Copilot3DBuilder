@@ -58,6 +58,28 @@ def build(p):
   for (const expected of ['Loose is 2 separate pieces', 'A and B overlap', 'Fin is 0.40 mm', 'Arm hits Stop']) assert.match(bad, new RegExp(expected));
 });
 
+test('short ceilings held up on both sides are fine, but wide ones and ledges need supports', cad, async () => {
+  await make('bridges', `from kit import *
+PARAMS = []
+def slot(x, width, turn=0):
+    b = box(-20, -20, 0, 20, 20, 20).cut(box(-width / 2, -15, -1, width / 2, 15, 8))
+    b.rotate(V(0, 0, 0), V(0, 0, 1), turn)
+    b.translate(V(x, 0, 0))
+    return b
+def build(p):
+    return Design(parts=[
+        Part("narrow", "Narrow slot", slot(0, 6)), Part("angled", "Angled slot", slot(80, 6, 31)), Part("wide", "Wide slot", slot(160, 16)),
+        Part("ledge", "Ledge", fuse(box(220, 0, 0, 240, 20, 20), box(240, 0, 15, 248, 20, 20)))])
+`);
+  const checks = await app.call('POST /api/designs/:id/check', 'bridges', {});
+  const { level, detail } = checks.find((c) => c.title === 'Prints without supports');
+  assert.equal(level, 'warn');
+  const found = Object.fromEntries(detail.split('; ').map((d) => [d.split(' has ')[0], Number(d.match(/(\d+) mm²/)[1])]));
+  assert.deepEqual(Object.keys(found), ['Wide slot', 'Ledge']);
+  assert.equal(found.Ledge, 160);
+  assert.ok(found['Wide slot'] > 300 && found['Wide slot'] < 480);   // its corners can be bridged
+});
+
 test('parts that differ in color get their own plates unless the user puts them together', cad, async () => {
   const ids = async (id) => (await app.call('POST /api/designs/:id/layout', id, {})).layout.map((p) => p.map((i) => i.id).sort());
   assert.deepEqual(await ids('hinged-box'), [['base'], ['lid'], ['pin']]);
