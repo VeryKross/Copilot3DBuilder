@@ -89,7 +89,7 @@
         {
           "name": "export_files",
           "description": "Write files to the design's exports folder and return their paths.",
-          "inputSchema": { "type": "object", "properties": { "design": { "type": "string" }, "formats": { "type": "array", "items": { "type": "string", "enum": ["3mf", "stl", "step", "pdf"] } } }, "required": ["design", "formats"] }
+          "inputSchema": { "type": "object", "properties": { "design": { "type": "string" }, "formats": { "type": "array", "items": { "type": "string", "enum": ["3mf", "stl", "step"] } } }, "required": ["design", "formats"] }
         },
         {
           "name": "publish_kit",

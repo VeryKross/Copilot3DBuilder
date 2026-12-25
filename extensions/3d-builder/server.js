@@ -215,7 +215,7 @@ export async function startServer({ designs, port = 0 }) {
   const splits = (settings) => settings.plates !== 'one';
 
   /** Where every part goes, with its chosen filament, for one of the two plate arrangements. */
-  async function plan(id, { v, byColor, formats = [], paper }, folder = path.join(designDir(id), 'exports')) {
+  async function plan(id, { v, byColor, formats = [] }, folder = path.join(designDir(id), 'exports')) {
     const settings = await readJson(path.join(designDir(id), 'print.json'), {});
     const using = await slicer(), printer = await printerFor(id, using);
     const src = await source(id, v);
@@ -227,7 +227,7 @@ export async function startServer({ designs, port = 0 }) {
     const split = byColor ?? splits(settings);
     const spools = Object.fromEntries([...parts.values()].map((p) => [p.id, `${p.color}|${p.filament}`]));
     const out = await cad.call('export', { ...src, out_dir: folder, name: v ? `${id}-v${v}` : id,
-      bed: printer.bed, avoid: printer.avoid || [], reach: printer.reach, tower: printer.tower, formats, spools, split, paper: paper === 'a4' ? 'a4' : 'letter' });
+      bed: printer.bed, avoid: printer.avoid || [], reach: printer.reach, tower: printer.tower, formats, spools, split });
     return { using, printer, design, parts, split, out };
   }
 
@@ -545,10 +545,10 @@ export async function startServer({ designs, port = 0 }) {
       return { layout: out.layout, split, printer: printer.id, slicer: using?.id ?? null };
     },
     'POST /api/designs/:id/export': async (id, body) => {
-      const formats = (body.formats || []).filter((f) => ['3mf', 'stl', 'step', 'pdf'].includes(f));
+      const formats = (body.formats || []).filter((f) => ['3mf', 'stl', 'step'].includes(f));
       const { out } = await plan(id, { ...body, formats });
       const files = formats.flatMap((f) => out[f] || []);
-      return { pages: out.pages, files: files.map((f) => ({ name: path.basename(f), path: f, url: `/files/${id}/${encodeURIComponent(path.basename(f))}` })) };
+      return { files: files.map((f) => ({ name: path.basename(f), path: f, url: `/files/${id}/${encodeURIComponent(path.basename(f))}` })) };
     },
     'POST /api/designs/:id/slice': (id, body) => estimate(id, body),
     'POST /api/designs/:id/open': async (id, body) => {
@@ -625,7 +625,7 @@ export async function startServer({ designs, port = 0 }) {
   });
   const TYPES = {
     '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
-    '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.gif': 'image/gif', '.pdf': 'application/pdf', '.stl': 'model/stl', '.3mf': 'model/3mf', '.step': 'model/step',
+    '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.gif': 'image/gif', '.stl': 'model/stl', '.3mf': 'model/3mf', '.step': 'model/step',
   };
 
   async function sendFile(res, base, rel, headers = {}) {

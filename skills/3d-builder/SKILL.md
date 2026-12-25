@@ -16,7 +16,7 @@ Read `kit.md` in this skill's folder before writing or changing a `design.py`. I
 
 ## Make something new
 
-1. **Settle what matters.** You need its purpose and the sizes it must fit. Assume it will be 3D printed unless the user says otherwise. Ask only about what would change the design, all at once. Otherwise pick sensible values and say what you picked.
+1. **Settle what matters.** You need its purpose and the sizes it must fit. Everything here is for 3D printing, so if they want it made another way, say this isn't the tool for that. Ask only about what would change the design, all at once. Otherwise pick sensible values and say what you picked.
 2. **Create it** with `create_design`, starting from an example when one is close, then edit the returned file. The canvas reloads by itself.
 3. **Check it** with `check_design`. Fix every `fail`. Fix each `warn` or tell the user why it's acceptable.
 4. **Look at it.** Call `look` from at least `iso`, `back` and one `section`, and view the pictures. If parts move, look with joints part-way. Checks can't tell you that something is ugly, on the wrong side or missing.
@@ -45,7 +45,7 @@ If a note is ambiguous, make the likely change and say how you read it.
 - **Strength:** layers pull apart easily. Turn parts so the load runs along the layers.
 - **Color:** the canvas prints one plate per color by default, which avoids filament swaps. So make differently colored areas separate parts where that's practical, rather than one part in several colors.
 - **Size:** split anything larger than the printer bed, with pins or tabs to line the pieces up.
-- **Bought or cut parts:** only when the user asks for them. Use `make="buy"`, or `make="cut"` with real board thicknesses for wood and sheet.
+- **Bought parts:** list screws, magnets and glue as supplies. Model one with `make="buy"` only when the printed parts have to fit around it.
 
 ## Get it ready to share
 

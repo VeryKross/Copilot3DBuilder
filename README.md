@@ -34,7 +34,7 @@ It runs on your own PC inside the GitHub Copilot app. Models are built with Free
 - **Import:** drop in a STEP, STL, 3MF, OBJ, SVG or DXF file.
 - **Test:** see a stress heat map, or try it with simulated physics: open the lid, drop in marbles, tilt the table.
 - **Print:** choose from the printers and filaments in your own Bambu Studio or OrcaSlicer. Multicolor designs get **one plate per color** by default, so the printer never stops to swap filament. For the example box on a Bambu Lab P1P that means 1 h 36 min and 56 g, instead of 4 h 11 min and 99 g on a single plate. Have a multi-tool printer? Choose **All together**.
-- **Assemble:** follow animated assembly steps, or print a full-size paper outline to check a size or mark screw holes.
+- **Assemble:** follow animated assembly steps.
 - **Publish:** make a folder with listing text, pictures, a turning GIF and print files, [ready to upload](#share-your-model) to MakerWorld, Printables, Thangs and others.
 - **Automatic checks:** gaps, overlaps, printer fit, thin walls, overhangs and hinge movement.
 
@@ -147,7 +147,7 @@ This needs Node.js 22.15 or later. `npm install && npm run vendor` refreshes the
 | Folder | Holds |
 |---|---|
 | `extensions/3d-builder` | The canvas: `extension.mjs`, `server.js`. Slicers: `slicers.js`, `profiles.js`, and `opc.js` for OrcaSlicer's packed profiles. Listing text: `publish.js` |
-| `extensions/3d-builder/engine` | FreeCAD side: building, checks, stress, templates |
+| `extensions/3d-builder/engine` | FreeCAD side: building, checks, stress |
 | `extensions/3d-builder/viewer` | Browser side |
 | `extensions/3d-builder/examples` | Example designs |
 | `skills/3d-builder` | What Copilot is taught, including the [design reference](skills/3d-builder/kit.md) |

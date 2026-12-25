@@ -35,7 +35,7 @@ const get = (url, headers = {}) => new Promise((resolve, reject) => {
   http.get(app.url + url, { headers }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); }).on('error', reject);
 });
 
-for (const example of ['hinged-box', 'wall-shelf']) {
+for (const example of ['hinged-box', 'wall-hooks']) {
   test(`${example} passes every check`, cad, async () => {
     const { id } = await app.call('POST /api/designs', { example, name: example });
     const checks = await app.call('POST /api/designs/:id/check', id, {});
@@ -84,7 +84,7 @@ def build(p):
 test('parts that differ in color get their own plates unless the user puts them together', cad, async () => {
   const ids = async (id) => (await app.call('POST /api/designs/:id/layout', id, {})).layout.map((p) => p.map((i) => i.id).sort());
   assert.deepEqual(await ids('hinged-box'), [['base'], ['lid'], ['pin']]);
-  assert.deepEqual(await ids('wall-shelf'), [['bracket1', 'bracket2']]);   // same color; the wooden board isn't printed
+  assert.deepEqual(await ids('wall-hooks'), [['hook1', 'hook2']]);   // same color
   await app.call('PUT /api/designs/:id/print', 'hinged-box', { plates: 'one' });
   assert.deepEqual(await ids('hinged-box'), [['base', 'lid', 'pin']]);
 });
@@ -94,17 +94,6 @@ test('stress estimate matches beam theory', cad, async () => {
   const r = await app.call('POST /api/designs/:id/stress', 'beam', { part: 'beam', held: [[0, 5, 5]], pushed: [[100, 5, 5]], kg: 10 / 9.81 });
   assert.ok(Math.abs(r.peak / 6 - 1) < 0.06, `peak ${r.peak} MPa, expected 6`);
   assert.ok(Math.abs(r.bend / 1.6667 - 1) < 0.02, `bends ${r.bend} mm, expected 1.667`);
-});
-
-test('paper templates are full size and show the drill holes', cad, async () => {
-  const { files } = await app.call('POST /api/designs/:id/export', 'wall-shelf', { formats: ['pdf'], paper: 'a4' });
-  const pdf = fs.readFileSync(files[0].path, 'latin1');
-  const page = pdf.split('stream\n')[1].split('\nendstream')[0];
-  const outlines = page.split('\n').filter((l) => l.endsWith(' s')).map((l) => [...l.matchAll(/(-?[\d.]+) (-?[\d.]+) [ml]/g)].map((m) => [+m[1], +m[2]]));
-  const span = (pts, k) => ((Math.max(...pts.map((p) => p[k])) - Math.min(...pts.map((p) => p[k]))) * 25.4) / 72;
-  const board = outlines.toSorted((a, b) => span(b, 1) - span(a, 1))[0];
-  assert.ok(Math.abs(span(board, 0) - 140) < 0.05 && Math.abs(span(board, 1) - 500) < 0.05);
-  assert.equal(outlines.length, 5);   // the edge plus four pilot holes
 });
 
 test('an edit that breaks the shape is refused and not saved', cad, async () => {

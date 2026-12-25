@@ -20,7 +20,6 @@ MATERIALS = {
     "ABS": {"stiffness": 2000, "poisson": 0.37, "strength": 26},
     "ASA": {"stiffness": 2200, "poisson": 0.37, "strength": 28},
     "TPU": {"stiffness": 25, "poisson": 0.45, "strength": 20},
-    "Wood": {"stiffness": 9000, "poisson": 0.35, "strength": 30},
 }
 
 

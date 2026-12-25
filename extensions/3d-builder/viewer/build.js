@@ -1,8 +1,8 @@
-// Build it: print plates and filament, assembly steps, paper templates, publishing.
+// Build it: print plates and filament, assembly steps, publishing.
 import { $, THREE, app, api, at, busy, fill, h, num, oops, segment, stage, toast, waiting, working } from './shared.js';
 import { forgetPublish, publishPanel } from './publish.js';
 
-const view = { part: 'print', step: 0, filaments: null, layout: null, problem: null, estimate: null, paper: 'letter' };
+const view = { part: 'print', step: 0, filaments: null, layout: null, problem: null, estimate: null };
 let bedBox = null, timer = null, visit = 0, redraw = () => {};
 export const buildBox = () => (view.part === 'print' ? bedBox : undefined);
 export const buildState = view;
@@ -153,10 +153,10 @@ function estimatePanel(e) {
     h('p', {}, `Sliced with ${e.slicer} for the ${e.printer}: ${e.nozzle} mm nozzle, ${e.process}.`));
 }
 
-async function fetchFiles(formats, more = {}) {
-  const { files, pages } = await api('POST', at('/export'), body({ formats, ...more }));
+async function fetchFiles(formats) {
+  const { files } = await api('POST', at('/export'), body({ formats }));
   for (const f of files) { h('a', { href: f.url, download: f.name }).click(); await new Promise((r) => setTimeout(r, 250)); }
-  toast(`Saved ${files.length > 1 ? `${files.length} files` : files[0].name}${pages ? ` (${pages} ${pages > 1 ? 'pages' : 'page'})` : ''}, also in the design's exports folder`);
+  toast(`Saved ${files.length > 1 ? `${files.length} files` : files[0].name}, also in the design's exports folder`);
 }
 
 // ---------- assembly ----------
@@ -182,7 +182,7 @@ function playStep() {
 
 function assemblePanel() {
   const { steps, supplies, parts } = app.model, go = (n) => { view.step = n; playStep(); redraw(); };
-  const make = { print: 'printed', cut: 'cut to size', buy: 'bought' };
+  const make = { print: 'printed', buy: 'bought' };
   const counts = [...Map.groupBy(parts, (p) => `${p.name.replace(/ \d+$/, '')}|${p.make}`)].map(([k, l]) => { const [name, kind] = k.split('|'); return [name, `${l.length}, ${make[kind]}`]; });
   return [h('h2', {}, "What you'll need"), h('dl', { class: 'stats' }, [...counts, ...supplies.map((s) => [s.name, s.quantity, s.note])].map(([name, qty, note]) => [h('dt', {}, name, note && h('small', {}, note)), h('dd', {}, qty)])),
     h('h2', {}, 'Steps'),
@@ -192,22 +192,9 @@ function assemblePanel() {
       : h('p', {}, 'No steps yet. In chat, ask Copilot to write assembly steps for this design.')];
 }
 
-// ---------- templates ----------
-
-function templatePanel() {
-  const cut = app.model.parts.filter((p) => p.make === 'cut'), list = cut.length ? cut : app.model.parts.filter((p) => p.make !== 'buy');
-  return [h('h2', {}, cut.length ? 'Cut list' : 'Parts'), list.map((p) => h('div', { class: 'part' }, h('i', { style: { background: p.color } }), h('span', {}, p.name), h('span', {}, p.material),
-    h('small', {}, `${p.bbox[1].map((v, i) => num(v - p.bbox[0][i])).join(' × ')} mm`), p.notes && h('small', {}, p.notes))),
-  h('h2', {}, 'Paper templates'),
-  h('p', {}, `Full-size outlines of each part's largest flat face, with holes, to tape onto ${cut.length ? 'your material' : 'cardboard, wood or foam'} and cut around. Big parts spread over several sheets.`),
-  segment('Paper', [['letter', 'Letter'], ['a4', 'A4']], view.paper, (k) => { view.paper = k; redraw(); }),
-  h('div', { class: 'stack', style: { marginTop: '10px' } }, h('button', { class: 'primary', onclick: (e) => busy(e.target, 'Drawing…', () => fetchFiles(['pdf'], { paper: view.paper })) }, 'Download PDF')),
-  h('p', {}, 'Print at 100%, then check the 50 mm line with a ruler before cutting.')];
-}
-
 export function buildPanel() {
-  const tabs = [printed().length && ['print', 'Print'], ['assemble', 'Assemble'], ['templates', 'Templates'], printed().length && ['publish', 'Publish']].filter(Boolean);
+  const tabs = [printed().length && ['print', 'Print'], ['assemble', 'Assemble'], printed().length && ['publish', 'Publish']].filter(Boolean);
   const choose = segment('Build', tabs, view.part, (k) => { view.part = k; show().then(() => k !== 'print' && stage.view('iso')).catch(oops); });
   choose.classList.add('wide');
-  return [choose, { print: printPanel, assemble: assemblePanel, templates: templatePanel, publish: () => publishPanel(() => redraw()) }[view.part]()];
+  return [choose, { print: printPanel, assemble: assemblePanel, publish: () => publishPanel(() => redraw()) }[view.part]()];
 }

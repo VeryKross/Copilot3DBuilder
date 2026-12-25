@@ -30,7 +30,7 @@ class Part:
     explode    offset in mm at full explode
     print_rot  (axis, degrees) that puts the part in its print orientation
     hulls      convex shapes for physics; omit to decompose the mesh automatically
-    make       'print', 'cut' (from sheet or board) or 'buy'
+    make       'print' or 'buy'
     """
     id: str
     name: str

@@ -84,7 +84,7 @@ main { grid-row: 3; display: grid; grid-template-columns: minmax(0, 1fr) 316px; 
 .seg button { min-height: 28px; padding: 2px 10px; }
 .seg button[aria-pressed=true] { background: var(--soft); border-color: var(--accent); font-weight: 600; }
 .seg.wide { margin-top: 12px; }
-.seg.wide button { flex: 1; padding: 2px 4px; }
+.seg.wide button { flex: 1; }
 #options input[type=number] { width: 72px; }
 #options select { min-height: 28px; padding: 2px 8px; }
 #stage[data-drop]::after { content: "Drop to open as a new design"; position: absolute; inset: 10px; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 12px; background: color-mix(in srgb, var(--panel) 80%, transparent); font-weight: 600; }

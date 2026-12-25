@@ -43,11 +43,11 @@ These are FreeCAD shapes, so anything in FreeCAD's `Part` module works too: `imp
 `Part(id, name, shape, color, material, explode, print_rot, hulls, notes, make)`
 
 - `shape` must be one solid, positioned where it sits in the assembled object. The whole object rests on z = 0.
-- `material`: PLA, PETG, ABS, ASA, TPU or Wood. Sets weight and strength.
+- `material`: PLA, PETG, ABS, ASA or TPU. Sets weight and strength.
 - `explode`: offset in mm when fully apart. Also the direction it slides in from during assembly.
 - `print_rot`: `((axis), degrees)` that turns it to its print position, such as `((1, 0, 0), 180)` for upside down.
 - `hulls`: optional list of simple convex shapes for physics. Worth giving for hollow parts; otherwise they're worked out from the mesh.
-- `make`: `"print"`, `"cut"` from board or sheet, or `"buy"`.
+- `make`: `"print"`, or `"buy"` for something ready-made that's worth showing, such as a bearing or a magnet.
 
 ## Joint
 
@@ -62,11 +62,11 @@ Design(
     parts=[...], joints=[...],
     steps=[Step("Push in the pin", "Slide it in from the open side.", ["pin"])],
     supplies=[Supply("M3 screw", "4", "8 mm long")],
-    tests=[Load("Full shelf", "bracket", held=[(0, 0, 40)], pushed=[(0, -50, 90)], kg=5)],
+    tests=[Load("Heavy coat", "hook", held=[(0, 0, 40)], pushed=[(0, -50, 90)], kg=5)],
 )
 ```
 
-Mention each part in the step where it's added. Steps without parts are fine for things like drilling. `held` and `pushed` are points on faces; the nearest face is used.
+Mention each part in the step where it's added. Steps without parts are fine for things like adding glue. `held` and `pushed` are points on faces; the nearest face is used.
 
 ## Imported files
 

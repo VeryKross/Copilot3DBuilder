@@ -85,7 +85,7 @@ export function listing(kit) {
   const { words, parts, supplies, steps } = kit;
   const printed = parts.filter((p) => p.make === 'print'), others = parts.filter((p) => p.make !== 'print');
   const extra = [
-    ...others.map((p) => `- ${p.name}: ${size(p.size)}, ${p.material}${p.make === 'cut' ? ', cut to size' : ''}${p.notes ? `. ${p.notes}` : ''}`),
+    ...others.map((p) => `- ${p.name}: ${size(p.size)}, ${p.material}${p.notes ? `. ${p.notes}` : ''}`),
     ...supplies.map((s) => `- ${[s.name, s.quantity].filter(Boolean).join(': ')}${s.note ? ` (${s.note})` : ''}`),
   ];
   const sections = [

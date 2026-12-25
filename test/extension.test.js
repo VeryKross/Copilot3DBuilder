@@ -44,13 +44,13 @@ test('opens on the project it was asked from', async () => {
 });
 
 test('Copilot can create, check, test, save and export a design', cad, async () => {
-  const { id, file } = await act('create_design', { name: 'My shelf', example: 'wall-shelf' });
-  assert.equal(id, 'my-shelf');
+  const { id, file } = await act('create_design', { name: 'My hooks', example: 'wall-hooks' });
+  assert.equal(id, 'my-hooks');
   assert.ok(fs.existsSync(file));
   assert.ok((await act('check_design', { design: id })).every((c) => c.level === 'pass'));
   const design = await act('get_design', { design: id });
-  assert.deepEqual(design.parts.map((p) => p.make), ['print', 'print', 'cut']);
-  const stress = await act('stress_test', { design: id, part: 'bracket1', held: [[-155, 0, 36]], pushed: [[-155, -50, 90]], kg: 5 });
+  assert.deepEqual(design.parts.map((p) => p.make), ['print', 'print']);
+  const stress = await act('stress_test', { design: id, part: 'hook1', held: [[-24, 0, 60]], pushed: [[-30, -21, 7]], kg: 5 });
   assert.ok(stress.safetyMargin > 3);
   assert.equal((await act('save_version', { design: id, note: 'First' })).v, 1);
   for (const f of await act('export_files', { design: id, formats: ['3mf', 'step'] })) assert.ok(fs.statSync(f).size > 1000);
@@ -58,5 +58,5 @@ test('Copilot can create, check, test, save and export a design', cad, async () 
 
 test('errors reach Copilot in plain words', cad, async () => {
   await assert.rejects(act('check_design', { design: 'nope' }), /no design called "nope"/);
-  await assert.rejects(act('look', { design: 'my-shelf' }), /Open the 3D Builder canvas first/);
+  await assert.rejects(act('look', { design: 'my-hooks' }), /Open the 3D Builder canvas first/);
 });

@@ -16,10 +16,9 @@ import numpy as np
 import edits as hand
 import kit
 import stress
-import templates
 
 V = FreeCAD.Vector
-DENSITY = {"PLA": 1.24, "PETG": 1.27, "ABS": 1.04, "ASA": 1.07, "TPU": 1.21, "Wood": 0.6}
+DENSITY = {"PLA": 1.24, "PETG": 1.27, "ABS": 1.04, "ASA": 1.07, "TPU": 1.21}
 LINEAR, ANGULAR = 0.05, 0.2
 MIN_WALL = 0.8
 OVERHANG_DEG = 45
@@ -70,8 +69,8 @@ def make(source, text, values, edits):
     for part in design.parts:
         if part.shape.ShapeType != "Solid" and len(part.shape.Solids) == 1:
             part.shape = part.shape.Solids[0]
-        if part.make not in ("print", "cut", "buy"):
-            raise ValueError(f"{part.name}: make must be 'print', 'cut' or 'buy'")
+        if part.make not in ("print", "buy"):
+            raise ValueError(f"{part.name}: make must be 'print' or 'buy'")
     for j in design.joints:
         if j.a not in ids or j.b not in ids:
             raise ValueError(f"Joint '{j.name}' names a part that doesn't exist")
@@ -629,7 +628,7 @@ def slug(text):
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "part"
 
 
-def export(source, values, out_dir, name, bed, formats, edits=(), spools=None, split=False, paper="letter", avoid=(), reach=None, tower=None):
+def export(source, values, out_dir, name, bed, formats, edits=(), spools=None, split=False, avoid=(), reach=None, tower=None):
     """Write the requested files. Returns their paths plus how parts are laid out on each bed."""
     meta, _, _, design = load(source, values, edits)
     os.makedirs(out_dir, exist_ok=True)
@@ -675,10 +674,6 @@ def export(source, values, out_dir, name, bed, formats, edits=(), spools=None, s
             Import.export(objs, files["step"][0])
         finally:
             FreeCAD.closeDocument(doc.Name)
-    if "pdf" in formats:
-        cut = [p for p in design.parts if p.make == "cut"] or [p for p in design.parts if p.make != "buy"]
-        files["pdf"] = [path(name, "templates") + ".pdf"]
-        files["pages"] = templates.write_pdf(files["pdf"][0], meta.get("title", name), cut, paper)
     return files
 
 
