@@ -23,17 +23,24 @@ function freecad() {
     .map((n) => path.join(root, n, 'bin', 'python.exe'))));
 }
 
-function bambu() {
-  const exe = first(mac ? ['/Applications/BambuStudio.app/Contents/MacOS/BambuStudio']
-    : [env.BAMBU_STUDIO, env.ProgramFiles && path.join(env.ProgramFiles, 'Bambu Studio', 'bambu-studio.exe')]);
+/** A slicer's program, its built-in profiles, and the folder with the user's own settings. */
+function slicer(kind, name, exe, folder, data) {
   if (!exe) return null;
-  const resources = mac ? path.resolve(exe, '..', '..', 'Resources') : path.join(path.dirname(exe), 'resources');
-  const data = mac ? path.join(home, 'Library', 'Application Support', 'BambuStudio') : path.join(env.APPDATA || home, 'BambuStudio');
-  return { exe, profiles: path.join(resources, 'profiles', 'BBL'), data };
+  const appData = mac ? path.join(home, 'Library', 'Application Support') : env.APPDATA || home;
+  const portable = kind === 'orca' && first([path.join(path.dirname(exe), 'data_dir')]);   // OrcaSlicer's portable copy keeps its settings here
+  return {
+    kind, name, exe, data: data || portable || path.join(appData, folder),
+    resources: path.join(mac ? path.resolve(exe, '..', '..', 'Resources') : path.join(path.dirname(exe), 'resources'), 'profiles'),
+  };
 }
 
-const orca = () => first(mac ? ['/Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer']
-  : [env.ProgramFiles && path.join(env.ProgramFiles, 'OrcaSlicer', 'orca-slicer.exe')]);
+const bambu = () => slicer('bambu', 'Bambu Studio', first(env.BAMBU_STUDIO ? [env.BAMBU_STUDIO] : mac ? ['/Applications/BambuStudio.app/Contents/MacOS/BambuStudio']
+  : [env.ProgramFiles && path.join(env.ProgramFiles, 'Bambu Studio', 'bambu-studio.exe')]), 'BambuStudio', env.BAMBU_STUDIO_DATA);
+const orca = () => slicer('orca', 'OrcaSlicer', first(env.ORCA_SLICER ? [env.ORCA_SLICER] : mac ? ['/Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer']
+  : [env.ProgramFiles && path.join(env.ProgramFiles, 'OrcaSlicer', 'orca-slicer.exe')]), 'OrcaSlicer', env.ORCA_SLICER_DATA);
 
 /** Looked up each time so installing something doesn't need a restart. */
 export const findTools = () => ({ freecad: freecad(), bambu: bambu(), orca: orca() });
+
+/** Choices that apply to every design, kept outside the plugin so updates don't reset them. */
+export const settingsFile = () => path.join(env.COPILOT_HOME || path.join(home, '.copilot'), 'extensions', '3d-builder', 'artifacts', 'settings.json');

@@ -674,6 +674,11 @@ function listen() {
     try {
       if (e.type === 'updated') { app.setup.updated = e.version; renderUpdate(); }
       else if (e.type === 'list') await reloadSetup();
+      else if (e.type === 'slicer') {
+        await reloadSetup();
+        forgetBuild();
+        if (app.tab === 'build' && app.model) await enterTab('build');
+      }
       else if (e.type === 'picture') await picture(e);
       else if (e.type === 'show') { await reloadSetup(); await open(e.id); }
       if (e.id !== app.id) return;

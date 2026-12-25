@@ -14,6 +14,7 @@ let app, folder;
 
 before(async () => {
   folder = fs.mkdtempSync(path.join(os.tmpdir(), '3db-test-'));
+  process.env.COPILOT_HOME = path.join(folder, '.home');   // not the user's own slicer choice
   app = await startServer({ designs: folder });
 });
 after(() => {

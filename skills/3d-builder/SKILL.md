@@ -1,6 +1,6 @@
 ---
 name: 3d-builder
-description: Design physical objects in 3D and get them ready to print or build, using the 3D Builder canvas and FreeCAD. Use when the user wants to design, change, test, print or export a 3D part, enclosure, bracket, box, hinge, gear, stand, toy or piece of furniture; import a STEP, STL, 3MF, OBJ, SVG or DXF file; run a stress test; split a print by color for Bambu Studio; or apply change notes from the canvas.
+description: Design physical objects in 3D and get them ready to print or build, using the 3D Builder canvas and FreeCAD. Use when the user wants to design, change, test, print or export a 3D part, enclosure, bracket, box, hinge, gear, stand, toy or piece of furniture; import a STEP, STL, 3MF, OBJ, SVG or DXF file; run a stress test; split a print by color for Bambu Studio or OrcaSlicer; or apply change notes from the canvas.
 ---
 
 # 3D Builder
@@ -12,7 +12,7 @@ Read `kit.md` in this skill's folder before writing or changing a `design.py`. I
 ## Start
 
 1. Open the canvas: `open_canvas` with `canvasId: "3d-builder"`. Designs go in `designs` in the current project, or `Documents/3D Builder` in a chat without one.
-2. Call `list_designs`. If `tools.freecad` is false, nothing can be built. Tell the user to install it (`winget install FreeCAD.FreeCAD` on Windows, or freecad.org) and stop there. Bambu Studio is only needed for filament choice and print estimates.
+2. Call `list_designs`. If `tools.freecad` is false, nothing can be built. Tell the user to install it (`winget install FreeCAD.FreeCAD` on Windows, or freecad.org) and stop there. A slicer, Bambu Studio or OrcaSlicer 2.5 or later, is only needed for filament choice and print estimates. If `slicerProblem` is set, pass it on when the user wants to print. If both are installed and the user prefers one, set it with `choose_slicer`.
 
 ## Make something new
 

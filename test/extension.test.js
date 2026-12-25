@@ -21,6 +21,7 @@ const act = (name, input) => canvas.actions.find((a) => a.name === name).handler
 
 before(async () => {
   project = fs.mkdtempSync(path.join(os.tmpdir(), '3db-project-'));
+  process.env.COPILOT_HOME = path.join(project, '.home');   // not the user's own slicer choice
   await import('../extensions/3d-builder/extension.mjs');
   [canvas] = globalThis.joined.canvases.definitions;
 });

@@ -438,43 +438,58 @@ def bridged(spots, walls):
 
 # ---------- plates and files ----------
 
-def plates(design, bed, spools=None, split=False, avoid=(), reach=None):
+def plates(design, bed, spools=None, split=False, avoid=(), reach=None, tower=None):
     """Pack printed parts onto as few beds as needed.
 
     spools  part id -> filament and colour; with split, different ones never share a bed
     avoid   [x0, y0, x1, y1] areas of the bed the printer can't use
     reach   furthest X every nozzle can get to, for the purge tower
-    Returns [([(part, x, y, turned), ...], tower), ...], where tower is None or an area like avoid.
+    tower   what decides the purge tower's size, or None for Bambu Studio's
+    Returns [([(part, x, y, turned), ...], tower), ...], where tower is None or where it stands, [x, y].
     """
     spools = spools or {}
     printed = [p for p in design.parts if p.make == "print"]
     if not printed:
         return []
-    if not split:
-        return pack(printed, bed, avoid, spools, reach or bed[0])
     groups = {}
     for part in printed:
-        groups.setdefault(spools.get(part.id), []).append(part)
-    return [plate for group in groups.values() for plate in pack(group, bed, avoid, spools, reach or bed[0])]
+        groups.setdefault(spools.get(part.id) if split else None, []).append(part)
+    return [plate for group in groups.values() for plate in pack(group, bed, avoid, spools, reach or bed[0], tower)]
 
 
-def pack(parts, bed, avoid, spools, reach):
+def pack(parts, bed, avoid, spools, reach, tower=None):
     """Fill beds a few different ways and keep the one that needs the fewest."""
-    sizes = {p.id: print_placement(p)[1][:2] for p in parts}
-    tower = tower_area(len({spools.get(p.id) for p in parts}), bed, reach)
+    boxes = {p.id: print_placement(p)[1] for p in parts}
+    sizes = {id: box[:2] for id, box in boxes.items()}
+    spot = tower_spot(len({spools.get(p.id) for p in parts}), bed, reach, tower, max(b[2] for b in boxes.values()))
+    zone, stand = spot or (None, None)
     orders = (lambda p: sizes[p.id][0] * sizes[p.id][1], lambda p: max(sizes[p.id]))
-    tries = [fill_beds(sorted(parts, key=o, reverse=True), sizes, bed, avoid, spools, tower, by_depth, hold)
-             for o in orders for by_depth in (True, False) for hold in ((False, True) if tower else (False,))]
-    return min(tries, key=len)
+    tries = [fill_beds(sorted(parts, key=o, reverse=True), sizes, bed, avoid, spools, zone, by_depth, hold)
+             for o in orders for by_depth in (True, False) for hold in ((False, True) if zone else (False,))]
+    return [(placed, stand if zone else None) for placed, zone in min(tries, key=len)]
 
 
-def tower_area(count, bed, reach):
-    """Back right corner for the tower Bambu Studio purges into when filaments share a plate."""
-    if count < 2:
+def tower_spot(count, bed, reach, tower, height):
+    """The back right corner to keep clear when filaments share a plate, and where in it the tower stands."""
+    if count < 2 or (tower and not tower["used"]):
         return None
-    side = 28 + 4 * (count - 1)     # measured: 24 mm across for 2 filaments, 44 mm for 8
     x, y = reach - PLATE_MARGIN, bed[1] - PLATE_MARGIN
-    return [x - side, y - side, x, y]
+    if not tower:
+        side = 28 + 4 * (count - 1)     # measured in Bambu Studio: 24 mm across for 2 filaments, 44 mm for 8
+        return [x - side, y - side, x, y], [x - side + 2, y - side + 4]
+    purged = tower["swap"] * (count - 1)
+    # Tall towers are made deeper so they don't topple: 20 mm at 100 mm tall, 40 mm at 250 mm, and so on.
+    steady = 5 + height * 0.16 if height < 100 else 20 + (height - 100) * 0.14 if height < 250 else min(60, 40 + (height - 250) * 0.2)
+    if tower["rib"]:     # a square with a diagonal rib through each corner
+        thick, extra = tower["rib"]
+        w = d = max(math.sqrt(purged) + thick / math.sqrt(2), steady / math.sqrt(2)) + (thick + extra) / math.sqrt(2) + 3
+    else:
+        w, d = tower["width"], max(purged / tower["width"], steady) + 3
+    foot = 2 * height * math.tan(math.radians(tower["cone"] / 2))      # a cone's base can be wider than the tower itself
+    brim = (min(8, height * 0.08) if tower["brim"] < 0 else tower["brim"]) + 2
+    grow = tower.get("grow", 1)
+    zone_w, zone_d = (max(side, foot) * grow + 2 * brim for side in (w, d))
+    return [x - zone_w, y - zone_d, x, y], [x - zone_w + brim + max(0, foot - w) / 2, y - zone_d + brim + max(0, foot - d) / 2]
 
 
 def fill_beds(parts, sizes, bed, avoid, spools, tower, by_depth, hold):
@@ -489,7 +504,7 @@ def fill_beds(parts, sizes, bed, avoid, spools, tower, by_depth, hold):
         spool = spools.get(part.id)
         for placed in beds:
             mixed = any(spools.get(i[0].id) != spool for i in placed)
-            if mixed and any(blocks(i, tower) for i in placed):
+            if mixed and tower and any(blocks(i, tower) for i in placed):
                 continue
             spot = find_spot(w, d, placed, bed, clear if mixed or hold else avoid, by_depth)
             if spot:
@@ -602,11 +617,11 @@ def slug(text):
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "part"
 
 
-def export(source, values, out_dir, name, bed, formats, edits=(), spools=None, split=False, paper="letter", avoid=(), reach=None):
+def export(source, values, out_dir, name, bed, formats, edits=(), spools=None, split=False, paper="letter", avoid=(), reach=None, tower=None):
     """Write the requested files. Returns their paths plus how parts are laid out on each bed."""
     meta, _, _, design = load(source, values, edits)
     os.makedirs(out_dir, exist_ok=True)
-    beds = plates(design, bed, spools, split, avoid, reach)
+    beds = plates(design, bed, spools, split, avoid, reach, tower)
     packed = [placed for placed, _ in beds]
     files = {"layout": [[{"id": p.id, "x": x, "y": y, "turned": t} for p, x, y, t in plate]
                         for plate in packed], "towers": [tower for _, tower in beds]}

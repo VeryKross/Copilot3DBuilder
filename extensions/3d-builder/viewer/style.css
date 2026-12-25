@@ -21,6 +21,7 @@ html, body { height: 100%; margin: 0; }
 body { display: grid; grid-template-rows: auto auto minmax(0, 1fr); background: var(--bg); color: var(--text); overflow: hidden; }
 
 button, select, input, textarea { font: inherit; color: inherit; }
+select { text-overflow: ellipsis; }
 button, select {
   background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 5px 11px; min-height: 32px; cursor: pointer;
 }

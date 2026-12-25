@@ -14,7 +14,7 @@
         }
       },
       "actions": [
-        { "name": "list_designs", "description": "List designs, bundled examples, the designs folder, and whether FreeCAD and Bambu Studio were found." },
+        { "name": "list_designs", "description": "List designs, bundled examples, the designs folder, whether FreeCAD and a slicer were found, and which slicer and printer are in use." },
         {
           "name": "create_design",
           "description": "Create a design folder with a starter design.py, or a copy of an example, and show it. Returns the file to edit.",
@@ -68,8 +68,13 @@
         },
         {
           "name": "estimate_print",
-          "description": "Slice with Bambu Studio and compare one plate per color with everything on one plate.",
+          "description": "Slice with Bambu Studio or OrcaSlicer and compare one plate per color with everything on one plate.",
           "inputSchema": { "type": "object", "properties": { "design": { "type": "string" } }, "required": ["design"] }
+        },
+        {
+          "name": "choose_slicer",
+          "description": "Set which slicer to use when both are installed. Applies to every design and is remembered. Only change it when the user asks.",
+          "inputSchema": { "type": "object", "properties": { "slicer": { "type": "string", "enum": ["bambu", "orca"], "description": "Bambu Studio or OrcaSlicer." } }, "required": ["slicer"] }
         },
         {
           "name": "save_version",

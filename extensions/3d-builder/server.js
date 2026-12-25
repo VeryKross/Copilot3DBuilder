@@ -7,8 +7,8 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
-import { findTools } from './tools.js';
-import { listFilaments, listPrinters, openIn, project } from './slicer.js';
+import { findTools, settingsFile } from './tools.js';
+import { PLAIN, Slicer } from './slicers.js';
 
 const ROOT = import.meta.dirname;
 const EXAMPLES = path.join(ROOT, 'examples');
@@ -190,9 +190,20 @@ export async function startServer({ designs, port = 0 }) {
 
   // ---------- printing ----------
 
-  let printers;
-  async function printerFor(id, wanted) {
-    printers ??= await listPrinters();
+  const slicers = new Map();   // kind -> Slicer, kept because it remembers the profiles it has read
+
+  /** The user's preferred slicer, or the one they have. Null when neither is installed. */
+  async function slicer() {
+    const { bambu, orca } = findTools(), { slicer: wanted } = await readJson(settingsFile(), {}).catch(() => ({}));
+    const tool = [bambu, orca].find((t) => t && t.kind === wanted) || bambu || orca;
+    if (!tool) return null;
+    const known = slicers.get(tool.kind)?.tool;
+    if (known?.exe !== tool.exe || known.data !== tool.data) slicers.set(tool.kind, new Slicer(tool));
+    return slicers.get(tool.kind);
+  }
+
+  async function printerFor(id, using, wanted) {
+    const printers = using ? await using.printers() : PLAIN;
     const saved = wanted || (await readJson(path.join(designDir(id), 'print.json'), {})).printer;
     return printers.find((p) => p.id === saved) || printers.find((p) => p.current) || printers[0];
   }
@@ -203,17 +214,18 @@ export async function startServer({ designs, port = 0 }) {
   /** Where every part goes, with its chosen filament, for one of the two plate arrangements. */
   async function plan(id, { v, byColor, formats = [], paper }, folder = path.join(designDir(id), 'exports')) {
     const settings = await readJson(path.join(designDir(id), 'print.json'), {});
-    const printer = await printerFor(id);
+    const using = await slicer(), printer = await printerFor(id, using);
     const src = await source(id, v);
     const design = await cad.call('parts', src);
-    const chosen = settings.filaments?.[printer.id] || {};
+    const chosen = { ...settings.filaments?.[printer.key] };
+    for (const [key, name] of Object.entries(chosen)) if (!await using?.has(name)) delete chosen[key];   // deleted or renamed since
     const parts = new Map(design.parts.filter((p) => p.make === 'print')
       .map((p) => [p.id, { id: p.id, name: p.name, color: p.color, filament: chosen[p.id] || chosen['*'] || printer.filament }]));
     const split = byColor ?? splits(settings);
     const spools = Object.fromEntries([...parts.values()].map((p) => [p.id, `${p.color}|${p.filament}`]));
     const out = await cad.call('export', { ...src, out_dir: folder, name: v ? `${id}-v${v}` : id,
-      bed: printer.bed, avoid: printer.avoid || [], reach: printer.reach, formats, spools, split, paper: paper === 'a4' ? 'a4' : 'letter' });
-    return { printer, parts, split, out, title: design.title || titleOf(id) };
+      bed: printer.bed, avoid: printer.avoid || [], reach: printer.reach, tower: printer.tower, formats, spools, split, paper: paper === 'a4' ? 'a4' : 'letter' });
+    return { using, printer, parts, split, out };
   }
 
   const stem = (id, v) => (v ? `${id}-v${v}` : id);
@@ -221,17 +233,23 @@ export async function startServer({ designs, port = 0 }) {
   async function toProject(id, body, { slice, byColor, save }) {
     const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), '3db-parts-'));
     try {
-      const { printer, parts, out, title } = await plan(id, { ...body, byColor, formats: ['placed'] }, tmp);
-      if (!printer.machine) throw fail(422, 'Print estimates need Bambu Studio');
+      const { using, printer, parts, out } = await plan(id, { ...body, byColor, formats: ['placed'] }, tmp);
+      const problem = using ? await using.problem() : 'Install Bambu Studio or OrcaSlicer to estimate prints.';
+      if (problem) throw fail(422, problem);
       const plates = out.layout.map((plate, n) => ({
         tower: out.towers[n],
         name: plate.map((i) => parts.get(i.id).name).join(', ').slice(0, 60),
         parts: plate.map((i) => ({ ...parts.get(i.id), stl: out.placed[i.id], x: i.x, y: i.y })),
       }));
       if (!plates.length) throw fail(422, 'This design has nothing to print');
-      const saveTo = save ? path.join(designDir(id), 'exports', `${stem(id, body.v)}-bambu.3mf`) : null;
+      const saveTo = save ? path.join(designDir(id), 'exports', `${stem(id, body.v)}-${using.id}.3mf`) : null;
       if (saveTo) await fsp.mkdir(path.dirname(saveTo), { recursive: true });
-      return { printer, title, saveTo, ...(await project({ printer, plates, slice, saveTo })) };
+      return { using, printer, saveTo, ...(await using.project({ printer, plates, slice, saveTo })) };
+    } catch (e) {
+      const { tower } = await printerFor(id, await slicer());
+      if (!tower || (tower.grow ?? 1) > 2 || !/(prime|wipe) tower is .*(outside|too close)/i.test(e.message)) throw e;
+      tower.grow = (tower.grow ?? 1) * 1.4;   // it needed more room than expected; remembered for later layouts too
+      return toProject(id, body, { slice, byColor, save });
     } finally {
       await fsp.rm(tmp, { recursive: true, force: true });
     }
@@ -247,9 +265,10 @@ export async function startServer({ designs, port = 0 }) {
     const mine = await toProject(id, body, { slice: true, byColor });
     const colors = new Set(mine.plates.flatMap((p) => p.used.map((u) => `${u.color}|${u.filament}`)));
     const other = colors.size > 1 ? await toProject(id, body, { slice: true, byColor: !byColor }).catch(() => null) : null;
+    const same = other && other.plates.length === mine.plates.length && totals(other.plates).changes === totals(mine.plates).changes;   // the parts can't share a bed anyway
     return {
-      printer: mine.printer.name, process: mine.printer.process.split(' @')[0], byColor,
-      chosen: totals(mine.plates), other: other && totals(other.plates),
+      slicer: mine.using.name, printer: mine.printer.name, nozzle: mine.printer.nozzle, process: mine.printer.process.split(' @')[0], byColor,
+      chosen: totals(mine.plates), other: other && !same ? totals(other.plates) : null,
     };
   }
 
@@ -257,15 +276,24 @@ export async function startServer({ designs, port = 0 }) {
 
   const routes = {
     'GET /api/setup': async () => {
-      const tools = findTools();
-      printers = await listPrinters();
-      if (printers[0]?.machine) listFilaments(printers.find((p) => p.current) || printers[0]).catch(() => {});   // have them ready for Build it
+      const tools = findTools(), using = await slicer(), printers = using ? await using.printers() : PLAIN;
+      using?.filaments(printers.find((p) => p.current) || printers[0]).catch(() => {});   // have them ready for Build it
       return {
         version: VERSION, updated: await newerVersion(),
         folder: designs, designs: await listDesigns(), examples: await fsp.readdir(EXAMPLES).catch(() => []), printers,
         tools: { freecad: !!tools.freecad, bambu: !!tools.bambu, orca: !!tools.orca },
-        slicers: [tools.bambu && { id: 'bambu', name: 'Bambu Studio' }, tools.orca && { id: 'orca', name: 'OrcaSlicer' }].filter(Boolean),
+        slicers: [tools.bambu, tools.orca].filter(Boolean).map((t) => ({ id: t.kind, name: t.name })),
+        slicer: using && { id: using.id, name: using.name, problem: await using.problem() },
       };
+    },
+    'PUT /api/slicer': async (body) => {
+      const name = { bambu: 'Bambu Studio', orca: 'OrcaSlicer' }[body.slicer], file = settingsFile();
+      if (!name) throw fail(400, 'Choose "bambu" or "orca"');
+      if (!findTools()[body.slicer]) throw fail(422, `${name} isn't installed on this PC`);
+      await fsp.mkdir(path.dirname(file), { recursive: true });
+      await writeJson(file, { ...await readJson(file, {}).catch(() => ({})), slicer: body.slicer });
+      emit({ type: 'slicer' });
+      return { slicer: name };
     },
     'POST /api/designs': async (body) => {
       const example = body.example && slug(body.example);
@@ -356,25 +384,25 @@ export async function startServer({ designs, port = 0 }) {
       return {};
     }),
     'GET /api/designs/:id/filaments': async (id) => {
-      const printer = await printerFor(id);
-      return { printer: printer.id, standard: printer.filament || null, filaments: await listFilaments(printer) };
+      const using = await slicer(), printer = await printerFor(id, using);
+      return { printer: printer.id, standard: printer.filament || null, filaments: using ? await using.filaments(printer) : [] };
     },
     'PUT /api/designs/:id/print': (id, body) => locked(id, async () => {
       const file = path.join(designDir(id), 'print.json'), now = await readJson(file, {});
-      printers ??= await listPrinters();
-      if (printers.some((p) => p.id === body.printer)) now.printer = body.printer;
+      const using = await slicer();
+      if (body.printer && (await printerFor(id, using, body.printer)).id === body.printer) now.printer = body.printer;
       if (['one', 'color'].includes(body.plates)) now.plates = body.plates;
       if (body.filaments) {
-        const printer = await printerFor(id, now.printer);
+        const printer = await printerFor(id, using, now.printer);
         const clean = Object.entries(body.filaments).filter(([k, v]) => /^(\*|[\w-]{1,60})$/.test(k) && typeof v === 'string' && v);
-        now.filaments = { ...now.filaments, [printer.id]: Object.fromEntries(clean) };
+        now.filaments = { ...now.filaments, [printer.key]: Object.fromEntries(clean) };
       }
       await writeJson(file, now);
       return now;
     }),
     'POST /api/designs/:id/layout': async (id, body) => {
-      const { out, split, printer } = await plan(id, body);
-      return { layout: out.layout, split, printer: printer.id };
+      const { out, split, printer, using } = await plan(id, body);
+      return { layout: out.layout, split, printer: printer.id, slicer: using?.id ?? null };
     },
     'POST /api/designs/:id/export': async (id, body) => {
       const formats = (body.formats || []).filter((f) => ['3mf', 'stl', 'step', 'pdf'].includes(f));
@@ -384,15 +412,14 @@ export async function startServer({ designs, port = 0 }) {
     },
     'POST /api/designs/:id/slice': (id, body) => estimate(id, body),
     'POST /api/designs/:id/open': async (id, body) => {
-      if (body.slicer === 'bambu') {
-        const settings = await readJson(path.join(designDir(id), 'print.json'), {});
-        const { saveTo } = await toProject(id, body, { slice: false, byColor: splits(settings), save: true });
-        if (!body.dryRun) openIn('bambu', saveTo);
-        return { opened: 'Bambu Studio', file: saveTo };
-      }
-      const { out } = await plan(id, { ...body, formats: ['3mf'] });
-      if (!body.dryRun) openIn('orca', out['3mf']);
-      return { opened: 'OrcaSlicer', file: out['3mf'] };
+      const using = await slicer();
+      if (!using) throw fail(422, 'Install Bambu Studio or OrcaSlicer to open prints in it.');
+      const settings = await readJson(path.join(designDir(id), 'print.json'), {});
+      // Without a printer set up in the slicer there are no settings to include, so send just the parts.
+      const files = await using.problem() ? [(await plan(id, { ...body, formats: ['3mf'] })).out['3mf']].flat()
+        : [(await toProject(id, body, { slice: false, byColor: splits(settings), save: true })).saveTo];
+      if (!body.dryRun) using.open(files);
+      return { opened: using.name, file: files[0] };
     },
   };
 

@@ -37,9 +37,10 @@ async function current(ctx) {
 
 const handlers = {
   list_designs: async (app) => {
-    const { folder, designs, examples, tools, printers } = await app.call('GET /api/setup');
-    return { folder, designs, examples, tools, printer: printers[0]?.name };
+    const { folder, designs, examples, tools, slicer, printers } = await app.call('GET /api/setup');
+    return { folder, designs, examples, tools, slicer: slicer?.name ?? null, slicerProblem: slicer?.problem ?? undefined, printer: printers[0]?.name };
   },
+  choose_slicer: (app, { slicer }) => app.call('PUT /api/slicer', { slicer }),
   create_design: async (app, { name, example }) => {
     const made = await app.call('POST /api/designs', { name, example });
     app.emit({ type: 'show', id: made.id });
