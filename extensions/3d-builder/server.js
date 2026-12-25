@@ -2,6 +2,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -192,7 +193,7 @@ export async function startServer({ designs, port = 0 }) {
   const splits = (settings) => settings.plates !== 'one';
 
   /** Where every part goes, with its chosen filament, for one of the two plate arrangements. */
-  async function plan(id, { v, byColor, formats = [], paper }) {
+  async function plan(id, { v, byColor, formats = [], paper }, folder = path.join(designDir(id), 'exports')) {
     const settings = await readJson(path.join(designDir(id), 'print.json'), {});
     const printer = await printerFor(id);
     const src = await source(id, v);
@@ -201,27 +202,32 @@ export async function startServer({ designs, port = 0 }) {
     const parts = new Map(model.parts.filter((p) => p.make === 'print')
       .map((p) => [p.id, { id: p.id, name: p.name, color: p.color, size: p.print.size, filament: chosen[p.id] || chosen['*'] || printer.filament }]));
     const split = byColor ?? splits(settings);
-    const keys = split ? Object.fromEntries([...parts.values()].map((p) => [p.id, `${p.color}|${p.filament}`])) : null;
-    const out = await cad.call('export', { ...src, out_dir: path.join(designDir(id), 'exports'), name: v ? `${id}-v${v}` : id,
-      bed: printer.bed, formats, keys, paper: paper === 'a4' ? 'a4' : 'letter' });
+    const spools = Object.fromEntries([...parts.values()].map((p) => [p.id, `${p.color}|${p.filament}`]));
+    const out = await cad.call('export', { ...src, out_dir: folder, name: v ? `${id}-v${v}` : id,
+      bed: printer.bed, avoid: printer.avoid || [], reach: printer.reach, formats, spools, split, paper: paper === 'a4' ? 'a4' : 'letter' });
     return { printer, parts, split, out, title: model.meta.title || titleOf(id) };
   }
 
   const stem = (id, v) => (v ? `${id}-v${v}` : id);
 
   async function toProject(id, body, { slice, byColor, save }) {
-    const { printer, parts, out, title } = await plan(id, { ...body, byColor, formats: ['stl'] });
-    if (!printer.machine) throw fail(422, 'Print estimates need Bambu Studio');
-    const file = (part) => path.join(designDir(id), 'exports', `${stem(id, body.v)}-${slug(part.id)}.stl`);
-    const plates = out.layout.map((plate) => ({
-      name: plate.map((i) => parts.get(i.id).name).join(', ').slice(0, 60),
-      parts: plate.map((i) => ({ ...parts.get(i.id), stl: file(parts.get(i.id)), x: i.x, y: i.y })),
-    }));
-    if (!plates.length) throw fail(422, 'This design has nothing to print');
-    const saveTo = save ? path.join(designDir(id), 'exports', `${stem(id, body.v)}-bambu.3mf`) : null;
-    return { printer, title, saveTo, ...(await project({ printer, plates, slice, saveTo })) };
+    const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), '3db-parts-'));
+    try {
+      const { printer, parts, out, title } = await plan(id, { ...body, byColor, formats: ['placed'] }, tmp);
+      if (!printer.machine) throw fail(422, 'Print estimates need Bambu Studio');
+      const plates = out.layout.map((plate, n) => ({
+        tower: out.towers[n],
+        name: plate.map((i) => parts.get(i.id).name).join(', ').slice(0, 60),
+        parts: plate.map((i) => ({ ...parts.get(i.id), stl: out.placed[i.id], x: i.x, y: i.y })),
+      }));
+      if (!plates.length) throw fail(422, 'This design has nothing to print');
+      const saveTo = save ? path.join(designDir(id), 'exports', `${stem(id, body.v)}-bambu.3mf`) : null;
+      if (saveTo) await fsp.mkdir(path.dirname(saveTo), { recursive: true });
+      return { printer, title, saveTo, ...(await project({ printer, plates, slice, saveTo })) };
+    } finally {
+      await fsp.rm(tmp, { recursive: true, force: true });
+    }
   }
-
   const totals = (plates) => ({
     plates, seconds: plates.reduce((n, p) => n + p.seconds, 0), grams: plates.reduce((n, p) => n + p.grams, 0),
     changes: plates.reduce((n, p) => n + p.changes, 0),
@@ -287,8 +293,10 @@ export async function startServer({ designs, port = 0 }) {
       await writeJson(path.join(designDir(id), 'edits.json'), edits);
       return { model, state: await state(id) };
     }),
-    'POST /api/designs/:id/check': async (id, body) =>
-      cad.call('check', { ...(await source(id, body.v)), bed: (await printerFor(id)).bed }),
+    'POST /api/designs/:id/check': async (id, body) => {
+      const { bed, avoid = [] } = await printerFor(id);
+      return cad.call('check', { ...(await source(id, body.v)), bed, avoid });
+    },
     'POST /api/designs/:id/stress': async (id, body) => solver.call('stress', {
       ...(await source(id, body.v)), part: body.part, held: body.held, pushed: body.pushed, kg: Number(body.kg), direction: body.direction || [0, 0, -1] }, 900_000),
     'POST /api/designs/:id/versions': (id, body) => locked(id, async () => {

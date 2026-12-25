@@ -4,12 +4,30 @@ Describe an object, and Copilot designs it in 3D beside your chat. Adjust it wit
 
 It runs on your own PC inside the GitHub Copilot app. Models are built with FreeCAD, and prints are prepared with Bambu Studio.
 
+## See it
+
+**Design:** drag the sizes, move the parts, measure, slice through or leave a note for Copilot.
+
+![Design view: a blue box with its orange lid part open, beside sliders for width, depth, height and wall thickness](docs/images/design.png)
+
+**Stress test:** see where a part would bend or break. Here, 5 kg of books sit on the lid.
+
+![Stress test: the lid colored from blue to red by stress, with a 22 times safety margin](docs/images/stress.png)
+
+**Try it:** play with it in simulated physics before you print it.
+
+![Try it view: the box with its lid folded open and nine steel marbles inside](docs/images/try-it.png)
+
+**Build it:** choose printer and filament, and see what one plate per color saves.
+
+![Build it view: base, lid and hinge pin on separate print plates, with time and filament compared against one shared plate](docs/images/build-it.png)
+
 ## What it does
 
 - **Design:** Copilot writes models with named sizes you can drag. Measure, slice through, pull apart, edit by hand, or click a spot and leave a note for Copilot to act on.
 - **Import:** drop in a STEP, STL, 3MF, OBJ, SVG or DXF file.
 - **Test:** see a stress heat map, or try it with simulated physics: open the lid, drop in marbles, tilt the table.
-- **Print:** choose from the filaments in your own Bambu Studio. Multicolor designs get **one plate per color** by default, so the printer never stops to swap filament. For the example box on a Bambu Lab P1P that means 1 h 36 min and 56 g, instead of 4 h 10 min and 99 g on a single plate. Have a multi-tool printer? Choose **All together**.
+- **Print:** choose from the filaments in your own Bambu Studio. Multicolor designs get **one plate per color** by default, so the printer never stops to swap filament. For the example box on a Bambu Lab P1P that means 1 h 36 min and 56 g, instead of 4 h 11 min and 99 g on a single plate. Have a multi-tool printer? Choose **All together**.
 - **Build:** follow animated assembly steps, or print full-size paper templates for wood and cardboard.
 - **Automatic checks:** gaps, overlaps, printer fit, thin walls, overhangs and hinge movement.
 

@@ -97,9 +97,13 @@ export async function listPrinters() {
       if (p.instantiation === 'false') continue;
       const points = list(p.printable_area).map((s) => s.split('x').map(Number));
       const name = machineName.replace(' 0.4 nozzle', '');
+      const corner = list(p.bed_exclude_area).map((s) => s.split('x').map(Number)).filter((q) => q.length === 2);
+      const [ex, ey] = [corner.map((q) => q[0]), corner.map((q) => q[1])];
       out.push({
         id: idOf(name), name, machine: machineName, process: p.default_print_profile, filament: list(p.default_filament_profile)[0],
         bed: [Math.max(...points.map((q) => q[0])), Math.max(...points.map((q) => q[1])), Number(p.printable_height)],
+        reach: Math.min(...list(p.extruder_printable_area).map((a) => Math.max(...a.split(',').map((q) => Number(q.split('x')[0])))), Math.max(...points.map((q) => q[0]))),
+        avoid: corner.length > 2 ? [[Math.min(...ex), Math.min(...ey), Math.max(...ex), Math.max(...ey)]] : [],
         current: machineName === machine, mine: models.includes(name),
       });
     } catch { /* a profile this version can't read shouldn't hide the rest */ }
@@ -142,7 +146,8 @@ function run(exe, args, timeout) {
 
 /**
  * Build a Bambu Studio project and optionally slice it.
- * plates: [{ name, parts: [{ stl, name, color, filament, x, y }] }]
+ * plates: [{ name, tower, parts: [{ stl, name, color, filament, x, y }] }]
+ * Only a position is passed on, so each stl must already be turned the way it should lie.
  */
 export async function project({ printer, plates, slice, saveTo }) {
   const { bambu } = findTools();
@@ -167,6 +172,11 @@ export async function project({ printer, plates, slice, saveTo }) {
     const filaments = await Promise.all(spools.map(async (s, i) => put(`filament${i}.json`, await profile('filament', s.filament))));
     const args = ['--load-settings', settings.join(';'), '--load-filaments', filaments.join(';'), '--filament-colour', spools.map((s) => s.color.toUpperCase()).join(';'),
       '--load-assemble-list', await put('plates.json', assemble), '--outputdir', tmp];
+    const towers = plates.map((p) => p.tower).filter(Boolean);
+    if (towers.length) {   // one position per plate; plates without a tower ignore theirs
+      const corner = (k, inset) => plates.map((p) => ((p.tower || towers[0])[k] + inset).toFixed(2)).join(',');
+      args.push(`--wipe-tower-x=${corner(0, 2)}`, `--wipe-tower-y=${corner(1, 4)}`);
+    }
     if (slice) args.push('--slice', '0');
     if (saveTo) args.push('--export-3mf', 'project.3mf');
     const code = await run(bambu.exe, args, 240_000);

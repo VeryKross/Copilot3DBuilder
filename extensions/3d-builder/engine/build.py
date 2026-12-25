@@ -26,6 +26,7 @@ MIN_OVERHANG = 40      # mm²; smaller patches droop harmlessly
 BRIDGE_RADIUS = 4      # horizontal holes up to this radius print fine unsupported
 PLATE_GAP = 6
 PLATE_MARGIN = 8
+ZONE_GAP = 2            # space left around areas the printer can't print on
 MANY_FACES = 2500       # past this a shape is a converted mesh, so treat its skin as one face
 
 
@@ -190,7 +191,7 @@ def build(source, values, edits=()):
     }
 
 
-def check(source, values, bed, edits=()):
+def check(source, values, bed, edits=(), avoid=()):
     _, _, _, design = load(source, values, edits)
     printed = [p for p in design.parts if p.make == "print"]
     out = []
@@ -214,8 +215,7 @@ def check(source, values, bed, edits=()):
     big = []
     for part in printed:
         w, d, h = print_placement(part)[1]
-        ux, uy = bed[0] - 2 * PLATE_MARGIN, bed[1] - 2 * PLATE_MARGIN
-        if h > bed[2] or not ((w <= ux and d <= uy) or (d <= ux and w <= uy)):
+        if h > bed[2] or not find_spot(w, d, [], bed, avoid, True):
             big.append(f"{part.name} is {w:.0f} × {d:.0f} × {h:.0f} mm")
     if printed:
         add("fail" if big else "pass", "Fits the printer", "; ".join(big))
@@ -345,48 +345,123 @@ def overhang_area(shape):
 
 # ---------- plates and files ----------
 
-def plates(design, bed, keys=None):
-    """Pack printed parts onto as few beds as needed. Returns [[(part, x, y, turned), ...], ...].
+def plates(design, bed, spools=None, split=False, avoid=(), reach=None):
+    """Pack printed parts onto as few beds as needed.
 
-    keys maps part id to a group; parts in different groups never share a bed.
+    spools  part id -> filament and colour; with split, different ones never share a bed
+    avoid   [x0, y0, x1, y1] areas of the bed the printer can't use
+    reach   furthest X every nozzle can get to, for the purge tower
+    Returns [([(part, x, y, turned), ...], tower), ...], where tower is None or an area like avoid.
     """
+    spools = spools or {}
     printed = [p for p in design.parts if p.make == "print"]
-    if not keys:
-        return pack(printed, bed)
+    if not printed:
+        return []
+    if not split:
+        return pack(printed, bed, avoid, spools, reach or bed[0])
     groups = {}
     for part in printed:
-        groups.setdefault(keys.get(part.id), []).append(part)
-    return [plate for group in groups.values() for plate in pack(group, bed)]
+        groups.setdefault(spools.get(part.id), []).append(part)
+    return [plate for group in groups.values() for plate in pack(group, bed, avoid, spools, reach or bed[0])]
 
 
-def pack(parts, bed):
-    if not parts:
-        return []
-    items = []
+def pack(parts, bed, avoid, spools, reach):
+    """Fill beds a few different ways and keep the one that needs the fewest."""
+    sizes = {p.id: print_placement(p)[1][:2] for p in parts}
+    tower = tower_area(len({spools.get(p.id) for p in parts}), bed, reach)
+    orders = (lambda p: sizes[p.id][0] * sizes[p.id][1], lambda p: max(sizes[p.id]))
+    tries = [fill_beds(sorted(parts, key=o, reverse=True), sizes, bed, avoid, spools, tower, by_depth, hold)
+             for o in orders for by_depth in (True, False) for hold in ((False, True) if tower else (False,))]
+    return min(tries, key=len)
+
+
+def tower_area(count, bed, reach):
+    """Back right corner for the tower Bambu Studio purges into when filaments share a plate."""
+    if count < 2:
+        return None
+    side = 28 + 4 * (count - 1)     # measured: 24 mm across for 2 filaments, 44 mm for 8
+    x, y = reach - PLATE_MARGIN, bed[1] - PLATE_MARGIN
+    return [x - side, y - side, x, y]
+
+
+def fill_beds(parts, sizes, bed, avoid, spools, tower, by_depth, hold):
+    """A bed only loses the tower's corner once it holds a second filament.
+
+    hold keeps the corner free from the start, which can let more filaments share a bed.
+    """
+    clear = [*avoid, tower] if tower else avoid
+    beds = []
     for part in parts:
-        w, d, _ = print_placement(part)[1]
-        turned = d > w
-        items.append((part, *((d, w) if turned else (w, d)), turned))
-    items.sort(key=lambda i: -i[2])
-    inner_w, inner_d = bed[0] - 2 * PLATE_MARGIN, bed[1] - 2 * PLATE_MARGIN
-    result, current, x, y, row = [], [], 0, 0, 0
-    for part, w, d, turned in items:
-        if x and x + w > inner_w:
-            x, y, row = 0, y + row + PLATE_GAP, 0
-        if current and y + d > inner_d:
-            result.append(current)
-            current, x, y, row = [], 0, 0, 0
-        current.append((part, x, y, w, d, turned))
-        x += w + PLATE_GAP
-        row = max(row, d)
-    result.append(current)
-    placed = []
-    for plate in result:
-        ox = (bed[0] - max(i[1] + i[3] for i in plate)) / 2
-        oy = (bed[1] - max(i[2] + i[4] for i in plate)) / 2
-        placed.append([(i[0], i[1] + ox, i[2] + oy, i[5]) for i in plate])
-    return placed
+        w, d = sizes[part.id]
+        spool = spools.get(part.id)
+        for placed in beds:
+            mixed = any(spools.get(i[0].id) != spool for i in placed)
+            if mixed and any(blocks(i, tower) for i in placed):
+                continue
+            spot = find_spot(w, d, placed, bed, clear if mixed or hold else avoid, by_depth)
+            if spot:
+                break
+        else:
+            placed = []
+            beds.append(placed)
+            # Too big for the bed: centre it anyway, and let the checks say so.
+            spot = (hold and find_spot(w, d, placed, bed, clear, by_depth)) or \
+                find_spot(w, d, placed, bed, avoid, by_depth) or \
+                ((bed[0] - w) / 2, (bed[1] - d) / 2, w, d, False)
+        placed.append((part, *spot))
+    out = []
+    for placed in beds:
+        mixed = len({spools.get(i[0].id) for i in placed}) > 1
+        out.append((centre(placed, bed, clear if mixed else avoid), tower if mixed else None))
+    return out
 
+
+def blocks(item, zone):
+    _, x, y, w, d, _ = item
+    return touching(x, y, w, d, zone[0], zone[1], zone[2] - zone[0], zone[3] - zone[1], ZONE_GAP)
+
+def find_spot(w, d, placed, bed, avoid, by_depth):
+    """The snuggest free corner for a part, as (x, y, width, depth, turned), or None."""
+    m = PLATE_MARGIN
+    corners = [(m, m)]
+    for _, _, x1, y1 in avoid:
+        corners += [(max(m, x1 + ZONE_GAP), m), (m, max(m, y1 + ZONE_GAP))]
+    for _, x, y, pw, pd, _ in placed:
+        right, back = x + pw + PLATE_GAP, y + pd + PLATE_GAP
+        corners += [(right, y), (x, back), (right, m), (m, back)]
+    best = None
+    for turned in (False, True):
+        a, b = (d, w) if turned else (w, d)
+        for x, y in corners:
+            if not usable(x, y, a, b, bed, avoid):
+                continue
+            if any(touching(x, y, a, b, px, py, pw, pd, PLATE_GAP) for _, px, py, pw, pd, _ in placed):
+                continue
+            score = (y + b, x + a) if by_depth else (x + a, y + b)
+            if best is None or score < best[0]:
+                best = score, (x, y, a, b, turned)
+    return best and best[1]
+
+
+def touching(x, y, w, d, px, py, pw, pd, gap):
+    gap -= 1e-6
+    return x < px + pw + gap and px < x + w + gap and y < py + pd + gap and py < y + d + gap
+
+
+def usable(x, y, w, d, bed, avoid):
+    m = PLATE_MARGIN - 1e-6
+    return (x >= m and y >= m and x + w <= bed[0] - m and y + d <= bed[1] - m
+            and not any(blocks((None, x, y, w, d, None), zone) for zone in avoid))
+
+
+def centre(placed, bed, avoid):
+    """Slide everything to the middle of the bed, as far as the unusable areas allow."""
+    dx = (bed[0] - min(i[1] for i in placed) - max(i[1] + i[3] for i in placed)) / 2
+    dy = (bed[1] - min(i[2] for i in placed) - max(i[2] + i[4] for i in placed)) / 2
+    for mx, my in ((dx, dy), (dx, 0), (0, dy), (0, 0)):
+        if all(usable(x + mx, y + my, w, d, bed, avoid) for _, x, y, w, d, _ in placed):
+            break
+    return [(part, x + mx, y + my, turned) for part, x, y, _, _, turned in placed]
 
 def bed_shape(part, x, y, turned):
     _, (_, d, _), s = print_placement(part)
@@ -433,13 +508,14 @@ def slug(text):
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "part"
 
 
-def export(source, values, out_dir, name, bed, formats, edits=(), keys=None, paper="letter"):
+def export(source, values, out_dir, name, bed, formats, edits=(), spools=None, split=False, paper="letter", avoid=(), reach=None):
     """Write the requested files. Returns their paths plus how parts are laid out on each bed."""
     meta, _, _, design = load(source, values, edits)
     os.makedirs(out_dir, exist_ok=True)
-    packed = plates(design, bed, keys)
+    beds = plates(design, bed, spools, split, avoid, reach)
+    packed = [placed for placed, _ in beds]
     files = {"layout": [[{"id": p.id, "x": x, "y": y, "turned": t} for p, x, y, t in plate]
-                        for plate in packed]}
+                        for plate in packed], "towers": [tower for _, tower in beds]}
     printed = [p for p in design.parts if p.make == "print"]
 
     def path(*bits):
@@ -459,6 +535,12 @@ def export(source, values, out_dir, name, bed, formats, edits=(), keys=None, pap
             f = path(name, slug(part.id)) + ".stl"
             solid_mesh(print_placement(part)[2]).write(f)
             files["stl"].append(f)
+    if "placed" in formats:  # turned the way they lie on the bed, for slicers that are only told a position
+        files["placed"] = {}
+        for part, _, _, turned in (item for plate in packed for item in plate):
+            f = path(name, slug(part.id)) + ".stl"
+            solid_mesh(bed_shape(part, 0, 0, turned)).write(f)
+            files["placed"][part.id] = f
     if "step" in formats:
         import Import
         doc = FreeCAD.newDocument("export", hidden=True)
