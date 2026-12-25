@@ -1,7 +1,7 @@
 {
   "name": "3d-builder",
   "description": "Design, test and print 3D parts with GitHub Copilot: parametric models, stress tests, physics, assembly steps, print plates split by color for Bambu Studio or OrcaSlicer, and folders ready to share on sites like MakerWorld.",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "author": { "name": "Ken Ross", "url": "https://github.com/VeryKross" },
   "homepage": "https://github.com/VeryKross/Copilot3DBuilder",
   "repository": "https://github.com/VeryKross/Copilot3DBuilder",

@@ -432,7 +432,8 @@ export async function startServer({ designs, port = 0 }) {
         },
         done: async ({ error, filmError }) => {
           if (error) return end(reject, fail(422, `The pictures couldn't be made. ${error}`));
-          wait();
+          clearTimeout(timer);
+          to.off('close', gone);   // everything has arrived, so the viewer can go
           const wrong = movie && (filmError || await movie.finish());
           if (wrong) { await dropMovie(); notes.push(`The assembly movie couldn't be made: ${wrong}`); }
           return end(resolve, names);

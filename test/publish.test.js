@@ -120,6 +120,19 @@ test('with FFmpeg the kit gets a movie, and without a working one it still gets 
   const part = await fetch(`${app.url}/published/stand/assembly.mp4`, { headers: { range: 'bytes=4-7' } });
   assert.deepEqual([part.status, await part.text()], [206, 'ftyp']);
 
+  // Full-size frames, so FFmpeg is still busy when the canvas closes.
+  const frames = spawnSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:r=30:d=2', '-f', 'image2pipe', '-c:v', 'mjpeg', '-'], { maxBuffer: 1e9 }).stdout;
+  close();
+  close = await openViewer(async (e) => {
+    for (const n of PAGES) await post(`/api/renders/${e.job}/${n}`, JPEG);
+    await post(`/api/renders/${e.job}/film`, frames);
+    post(`/api/renders/${e.job}`, '{}').catch(() => {});
+    setTimeout(close, 60);
+  });
+  const left = await make({ viewer: 'test' });
+  assert.ok(left.made.files.includes('assembly.mp4'), `closing the canvas once everything is sent is fine: ${open(left)}`);
+  close = await openViewer(sends('01-cover.png', 'orbit.gif'));
+
   process.env.FFMPEG = process.execPath;   // something that isn't FFmpeg, so it fails as soon as it starts
   const failed = await make({ viewer: 'test' });
   assert.match(open(failed), /The assembly movie couldn't be made/);
