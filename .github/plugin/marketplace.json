@@ -1,12 +1,12 @@
 {
   "name": "copilot-3d-builder",
-  "metadata": { "description": "3D design workbench for GitHub Copilot.", "version": "0.1.2" },
+  "metadata": { "description": "3D design workbench for GitHub Copilot.", "version": "0.1.3" },
   "owner": { "name": "Ken Ross", "url": "https://github.com/VeryKross" },
   "plugins": [
     {
       "name": "3d-builder",
       "description": "Design, test and print 3D parts with GitHub Copilot: parametric models, stress tests, physics, assembly steps, and Bambu Studio plates split by color.",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "author": { "name": "Ken Ross", "url": "https://github.com/VeryKross" },
       "repository": "https://github.com/VeryKross/Copilot3DBuilder",
       "license": "MIT",

@@ -18,7 +18,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
-body { display: grid; grid-template-rows: auto 1fr; background: var(--bg); color: var(--text); overflow: hidden; }
+body { display: grid; grid-template-rows: auto auto minmax(0, 1fr); background: var(--bg); color: var(--text); overflow: hidden; }
 
 button, select, input, textarea { font: inherit; color: inherit; }
 button, select {
@@ -51,7 +51,8 @@ nav button[aria-selected=true] { background: var(--panel); font-weight: 600; box
 .menu > small { padding: 6px 8px 2px; }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
 
-main { display: grid; grid-template-columns: minmax(0, 1fr) 316px; min-height: 0; }
+#update { grid-row: 2; margin: 0; padding: 8px 12px; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+main { grid-row: 3; display: grid; grid-template-columns: minmax(0, 1fr) 316px; min-height: 0; }
 #stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
 #view { width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
 #stage[data-cursor=cross] #view { cursor: crosshair; }
@@ -149,3 +150,11 @@ aside td:nth-child(2) { font-weight: 600; }
   aside { border-left: 0; border-top: 1px solid var(--line); }
   #options input[type=range] { width: 120px; }
 }
+
+.spinner { flex: none; width: 1em; height: 1em; border-radius: 50%; border: .16em solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; animation: spin .8s linear infinite; }
+.waiting { display: flex; align-items: center; gap: 8px; }
+#working { position: absolute; inset: 0; margin: auto; width: fit-content; height: fit-content; display: grid; justify-items: center; gap: 14px; padding: 22px 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px #0004; font-weight: 600; pointer-events: none; }
+#working .spinner { font-size: 38px; color: var(--accent); }
+button.working { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+@keyframes spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: pulse 1.6s ease-in-out infinite; } @keyframes pulse { 50% { opacity: .35; } } }

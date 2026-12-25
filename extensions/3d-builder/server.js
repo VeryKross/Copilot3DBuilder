@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { findTools } from './tools.js';
-import { forgetProfiles, listFilaments, listPrinters, openIn, project } from './slicer.js';
+import { listFilaments, listPrinters, openIn, project } from './slicer.js';
 
 const ROOT = import.meta.dirname;
 const EXAMPLES = path.join(ROOT, 'examples');
@@ -17,6 +17,12 @@ const EDITS = {
   hole: ['diameter', 'depth'], post: ['diameter', 'height'], block: ['width', 'length', 'height'],
   pocket: ['width', 'length', 'depth'], push: ['distance'], round: ['size', 'bevel'],
 };
+
+const PLUGIN = path.join(ROOT, '..', '..', 'plugin.json');
+const versionOnDisk = async () => JSON.parse(await fsp.readFile(PLUGIN, 'utf8')).version;
+const VERSION = await versionOnDisk().catch(() => null);
+/** Updating the plugin replaces its files, but a running copy keeps its old code until extensions reload. */
+const newerVersion = async () => { const now = await versionOnDisk().catch(() => VERSION); return now === VERSION ? null : now; };
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const slug = (text) => String(text).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
@@ -97,7 +103,9 @@ class Worker {
 export async function startServer({ designs, port = 0 }) {
   await fsp.mkdir(designs, { recursive: true });
   const cad = new Worker();
-  const solver = new Worker();   // stress tests run apart so the view stays responsive
+  // Slow jobs get their own FreeCAD, so the view and the print plates never queue behind them.
+  const checker = new Worker();
+  const solver = new Worker();
   const listeners = new Set();
   const emit = (event) => { for (const res of listeners) res.write(`data: ${JSON.stringify(event)}\n\n`); };
   let origins = [];
@@ -197,15 +205,15 @@ export async function startServer({ designs, port = 0 }) {
     const settings = await readJson(path.join(designDir(id), 'print.json'), {});
     const printer = await printerFor(id);
     const src = await source(id, v);
-    const model = await cad.call('build', src);
+    const design = await cad.call('parts', src);
     const chosen = settings.filaments?.[printer.id] || {};
-    const parts = new Map(model.parts.filter((p) => p.make === 'print')
-      .map((p) => [p.id, { id: p.id, name: p.name, color: p.color, size: p.print.size, filament: chosen[p.id] || chosen['*'] || printer.filament }]));
+    const parts = new Map(design.parts.filter((p) => p.make === 'print')
+      .map((p) => [p.id, { id: p.id, name: p.name, color: p.color, filament: chosen[p.id] || chosen['*'] || printer.filament }]));
     const split = byColor ?? splits(settings);
     const spools = Object.fromEntries([...parts.values()].map((p) => [p.id, `${p.color}|${p.filament}`]));
     const out = await cad.call('export', { ...src, out_dir: folder, name: v ? `${id}-v${v}` : id,
       bed: printer.bed, avoid: printer.avoid || [], reach: printer.reach, formats, spools, split, paper: paper === 'a4' ? 'a4' : 'letter' });
-    return { printer, parts, split, out, title: model.meta.title || titleOf(id) };
+    return { printer, parts, split, out, title: design.title || titleOf(id) };
   }
 
   const stem = (id, v) => (v ? `${id}-v${v}` : id);
@@ -251,7 +259,9 @@ export async function startServer({ designs, port = 0 }) {
     'GET /api/setup': async () => {
       const tools = findTools();
       printers = await listPrinters();
+      if (printers[0]?.machine) listFilaments(printers.find((p) => p.current) || printers[0]).catch(() => {});   // have them ready for Build it
       return {
+        version: VERSION, updated: await newerVersion(),
         folder: designs, designs: await listDesigns(), examples: await fsp.readdir(EXAMPLES).catch(() => []), printers,
         tools: { freecad: !!tools.freecad, bambu: !!tools.bambu, orca: !!tools.orca },
         slicers: [tools.bambu && { id: 'bambu', name: 'Bambu Studio' }, tools.orca && { id: 'orca', name: 'OrcaSlicer' }].filter(Boolean),
@@ -295,7 +305,7 @@ export async function startServer({ designs, port = 0 }) {
     }),
     'POST /api/designs/:id/check': async (id, body) => {
       const { bed, avoid = [] } = await printerFor(id);
-      return cad.call('check', { ...(await source(id, body.v)), bed, avoid });
+      return checker.call('check', { ...(await source(id, body.v)), bed, avoid });
     },
     'POST /api/designs/:id/stress': async (id, body) => solver.call('stress', {
       ...(await source(id, body.v)), part: body.part, held: body.held, pushed: body.pushed, kg: Number(body.kg), direction: body.direction || [0, 0, -1] }, 900_000),
@@ -346,7 +356,6 @@ export async function startServer({ designs, port = 0 }) {
       return {};
     }),
     'GET /api/designs/:id/filaments': async (id) => {
-      forgetProfiles();
       const printer = await printerFor(id);
       return { printer: printer.id, standard: printer.filament || null, filaments: await listFilaments(printer) };
     },
@@ -510,6 +519,12 @@ export async function startServer({ designs, port = 0 }) {
     debounce.set(`${id}/${type}`, setTimeout(() => emit({ type, id }), 150));
   });
   watcher.on('error', () => {});
+  let told = null;
+  const updates = setInterval(async () => {
+    const version = await newerVersion();
+    if (version !== told) emit({ type: 'updated', version: told = version });
+  }, 15_000);
+  updates.unref();
 
   const server = http.createServer((req, res) => {
     handle(req, res).catch((e) => {
@@ -528,7 +543,7 @@ export async function startServer({ designs, port = 0 }) {
     url: origins[0], designs, picture, emit,
     /** Run a route directly, as the canvas actions do. */
     call: (key, ...args) => routes[key](...args),
-    close: () => { watcher.close(); cad.stop(); solver.stop(); server.closeAllConnections(); server.close(); },
+    close: () => { clearInterval(updates); watcher.close(); cad.stop(); checker.stop(); solver.stop(); server.closeAllConnections(); server.close(); },
   };
 }
 

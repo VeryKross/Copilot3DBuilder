@@ -32,6 +32,7 @@
     <button role="tab" data-tab="build">Build it</button>
   </nav>
 </header>
+<p id="update" role="status" hidden></p>
 <main>
   <section id="stage" aria-label="3D view">
     <canvas id="view"></canvas>
@@ -53,6 +54,7 @@
       <div class="row"><button type="button" id="note-cancel">Cancel</button><button class="primary">Add note</button></div>
     </form>
     <form id="edit" class="float" hidden></form>
+    <div id="working" role="status" hidden><i class="spinner"></i><span></span></div>
     <div id="toast" role="status" hidden></div>
   </section>
   <aside id="side"></aside>

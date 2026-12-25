@@ -1,15 +1,15 @@
 // Build it: print plates and filament, assembly steps, paper templates.
-import { $, THREE, app, api, at, busy, fill, h, num, oops, segment, stage, toast } from './shared.js';
+import { $, THREE, app, api, at, busy, fill, h, num, oops, segment, stage, toast, waiting, working } from './shared.js';
 
-const view = { part: 'print', step: 0, filaments: null, layout: null, estimate: null, paper: 'letter' };
-let bedBox = null, timer = null, redraw = () => {};
+const view = { part: 'print', step: 0, filaments: null, layout: null, problem: null, estimate: null, paper: 'letter' };
+let bedBox = null, timer = null, visit = 0, redraw = () => {};
 export const buildBox = () => (view.part === 'print' ? bedBox : undefined);
 export const buildState = view;
 
 const body = (more = {}) => ({ v: app.version, ...more });
 const printed = () => app.model.parts.filter((p) => p.make === 'print');
 const time = (s) => { const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
-const save = async (change) => { app.state.print = await api('PUT', at('/print'), change); view.estimate = null; };
+const save = async (change) => { app.state.print = await api('PUT', at('/print'), change); view.estimate = null; view.layout = null; };
 
 export async function enterBuild(render) {
   redraw = render;
@@ -17,6 +17,8 @@ export async function enterBuild(render) {
   await show();
 }
 export function leaveBuild() {
+  visit++;   // anything still loading belongs to the view being left
+  working();
   cancelAnimationFrame(timer);
   clearExtras();
   stage.model.visible = true;
@@ -24,7 +26,7 @@ export function leaveBuild() {
   for (const p of stage.parts.values()) p.node.visible = true;
   stage.explode = app.toggles.has('explode') ? 1 : 0;
 }
-export function forgetBuild() { Object.assign(view, { filaments: null, layout: null, estimate: null, step: 0 }); }
+export function forgetBuild() { Object.assign(view, { filaments: null, layout: null, problem: null, estimate: null, step: 0 }); }
 
 async function show() {
   leaveBuild();
@@ -45,7 +47,25 @@ function clearExtras() {
 // ---------- plates ----------
 
 async function showBeds() {
-  view.layout = await api('POST', at('/layout'), body());
+  const mine = ++visit;
+  if (!view.layout) {
+    stage.model.visible = false;
+    stage.grid.visible = false;
+    stage.invalidate();
+    view.problem = null;
+    working('Laying out plates…', 120);
+    redraw();
+    try {
+      const layout = await api('POST', at('/layout'), body());
+      if (mine !== visit) return;
+      view.layout = layout;
+    } catch (e) {
+      if (mine !== visit) return;
+      view.problem = `The plates couldn't be laid out. ${e.message}`;
+      clearExtras();
+      return;
+    } finally { if (mine === visit) working(); }
+  }
   app.printer = view.layout.printer;
   const [bw, bd] = app.setup.printers.find((p) => p.id === app.printer).bed, { layout } = view.layout;
   clearExtras();
@@ -96,11 +116,12 @@ function printPanel() {
   const again = async () => { try { await showBeds(); } catch (e) { oops(e); } redraw(); };
   // Same color in a different filament still means a swap.
   const spools = new Set(printed().map((p) => `${p.color}|${chosen[p.id] || chosen['*'] || ''}`)).size;
-  const printer = h('select', { id: 'printer', onchange: async () => { await save({ printer: printer.value }).catch(oops); view.filaments = null; await again(); } },
+  const printer = h('select', { id: 'printer', onchange: async () => { await save({ printer: printer.value }).catch(oops); app.printer = printer.value; view.filaments = null; await again(); } },
     printers.map((p) => h('option', { value: p.id, selected: p.id === app.printer }, `${p.name} (${p.bed.map((v) => num(v, 0)).join(' × ')} mm)`)));
   if (tools.bambu && !view.filaments) {
     view.filaments = { filaments: [] };
-    api('GET', at('/filaments')).then((f) => { view.filaments = f; redraw(); }).catch(oops);
+    const asked = view.filaments;
+    api('GET', at('/filaments')).then((f) => { if (view.filaments === asked) { view.filaments = f; redraw(); } }).catch(oops);
   }
   const ready = view.filaments?.filaments.length > 0;
   const choose = (key) => async (name) => { await save({ filaments: { ...chosen, [key]: name } }).catch(oops); await again(); };
@@ -108,13 +129,13 @@ function printPanel() {
   return [
     h('h2', {}, h('label', { for: 'printer' }, 'Printer')), h('div', { class: 'stack' }, printer),
     h('h2', {}, 'Plates'),
-    segment('Plates', [['color', 'One per color'], ['one', 'All together']], view.layout.split ? 'color' : 'one', async (k) => { await save({ plates: k }).catch(oops); await again(); }),
-    h('p', {}, spools < 2 && view.layout.layout.length < 2 ? 'Everything prints on one plate.'
+    segment('Plates', [['color', 'One per color'], ['one', 'All together']], (app.state.print.plates ?? 'color'), async (k) => { await save({ plates: k }).catch(oops); await again(); }),
+    view.problem ? h('p', {}, view.problem) : !view.layout ? waiting('Laying out plates…') : h('p', {}, spools < 2 && view.layout.layout.length < 2 ? 'Everything prints on one plate.'
       : view.layout.split ? `${view.layout.layout.length} plates, each printed without color changes.`
       : spools > 1 ? `${spools} filaments share a plate. That suits a multi-tool printer. With a single nozzle, it swaps filament on nearly every layer, which wastes time and plastic.` : 'Everything is one color, so there are no swaps to avoid.'),
     h('h2', {}, 'Filament'),
     ready ? h('div', { class: 'stack' }, filamentPicker('filament', 'Filament for every part', chosen['*'] || view.filaments.standard, null, choose('*')))
-      : h('p', {}, tools.bambu ? 'Reading your filaments from Bambu Studio…' : 'Install Bambu Studio to choose filaments and estimate prints.'),
+      : tools.bambu ? waiting('Reading your filaments from Bambu Studio…') : h('p', {}, 'Install Bambu Studio to choose filaments and estimate prints.'),
     printed().map((p) => h('div', { class: 'part' }, h('i', { style: { background: p.color } }), h('span', {}, p.name),
       ready && printed().length > 1 ? filamentPicker(`f-${p.id}`, `Filament for ${p.name}`, chosen[p.id], 'Same', choose(p.id)) : h('span', {}),
       h('small', {}, `${p.print.size.map((v) => num(v)).join(' × ')} mm on the bed`), p.notes && h('small', {}, p.notes))),

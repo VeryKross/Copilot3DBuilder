@@ -13,7 +13,7 @@ def main():
 
     import build
 
-    ops = {"build": build.build, "check": build.check, "export": build.export, "stress": build.stress_test}
+    ops = {"build": build.build, "check": build.check, "export": build.export, "parts": build.list_parts, "stress": build.stress_test}
     channel.write(json.dumps({"ready": True}) + "\n")
     channel.flush()
 

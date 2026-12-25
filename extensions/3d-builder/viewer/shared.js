@@ -54,8 +54,24 @@ export function banner(kind, text, ...actions) {
 export async function busy(button, label, fn) {
   const was = button.textContent;
   button.disabled = true;
-  button.textContent = label;
-  try { return await fn(); } catch (e) { oops(e); } finally { button.disabled = false; button.textContent = was; }
+  button.classList.add('working');
+  fill(button, spinner(), label);
+  try { return await fn(); } catch (e) { oops(e); } finally { button.disabled = false; button.classList.remove('working'); button.textContent = was; }
+}
+
+const spinner = () => h('i', { class: 'spinner', 'aria-hidden': 'true' });
+/** A line of text beside a small spinner, for lists that are still loading. */
+export const waiting = (text) => h('p', { class: 'waiting' }, spinner(), text);
+
+let workTimer;
+/** Show a busy sign over the view, after a delay if the job is often quick. No text hides it. */
+export function working(text, delay = 0) {
+  clearTimeout(workTimer);
+  const el = $('#working');
+  const show = () => { el.lastElementChild.textContent = text; el.hidden = false; };
+  if (!text) el.hidden = true;
+  else if (delay && el.hidden) workTimer = setTimeout(show, delay);
+  else show();
 }
 
 export const press = (label, on, fn, props = {}) => h('button', { type: 'button', 'aria-pressed': String(on), onclick: fn, ...props }, label);

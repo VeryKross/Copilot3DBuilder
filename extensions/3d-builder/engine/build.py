@@ -1,6 +1,7 @@
 """Turns a design.py into viewer meshes, checks and print/CAD files."""
 import base64
 import itertools
+import json
 import math
 import os
 import re
@@ -32,11 +33,28 @@ MANY_FACES = 2500       # past this a shape is a converted mesh, so treat its sk
 
 # ---------- loading ----------
 
+_recent = {}           # designs already built, newest last
+KEEP = 3
+
+
 def load(source, values, edits=()):
+    """Build a design, or return it from memory when nothing that shapes it has changed."""
+    with open(source, encoding="utf-8") as f:
+        text = f.read()
+    files = os.path.join(os.path.dirname(source), "source")
+    stamps = [(e.name, e.stat().st_mtime_ns) for e in os.scandir(files)] if os.path.isdir(files) else []
+    key = json.dumps([source, text, values, list(edits), sorted(stamps)], sort_keys=True)
+    built = _recent.pop(key, None) or make(source, text, values, edits)
+    _recent[key] = built
+    while len(_recent) > KEEP:
+        del _recent[next(iter(_recent))]
+    return built
+
+
+def make(source, text, values, edits):
     kit.HERE = os.path.dirname(source)
     ns = {"__name__": "design", "__file__": source}
-    with open(source, encoding="utf-8") as f:
-        exec(compile(f.read(), source, "exec"), ns)
+    exec(compile(text, source, "exec"), ns)
     params = ns["PARAMS"]
     p = {}
     for prm in params:
@@ -79,7 +97,16 @@ def solid_mesh(shape):
 
 
 def print_placement(part):
-    """Placement that turns the part to its print orientation with its corner at the origin."""
+    """Placement that turns the part to its print orientation with its corner at the origin.
+
+    Remembered on the part, so copy the returned shape before moving it.
+    """
+    if not hasattr(part, "placed"):
+        part.placed = work_out_placement(part)
+    return part.placed
+
+
+def work_out_placement(part):
     axis, deg = part.print_rot
     s = part.shape.copy()
     if deg:
@@ -189,6 +216,14 @@ def build(source, values, edits=()):
         "tests": [asdict(t) for t in design.tests],
         "params": [{**asdict(q), "default": q.value, "value": p[q.key]} for q in params],
     }
+
+
+def list_parts(source, values, edits=()):
+    """Just enough about each part to plan a print, without the meshes."""
+    meta, _, _, design = load(source, values, edits)
+    return {"title": meta.get("title"), "parts": [
+        {"id": p.id, "name": p.name, "color": p.color, "make": p.make, "size": print_placement(p)[1]}
+        for p in design.parts]}
 
 
 def check(source, values, bed, edits=(), avoid=()):
@@ -465,6 +500,7 @@ def centre(placed, bed, avoid):
 
 def bed_shape(part, x, y, turned):
     _, (_, d, _), s = print_placement(part)
+    s = s.copy()
     if turned:
         s.rotate(V(0, 0, 0), V(0, 0, 1), 90)
         s.translate(V(d, 0, 0))

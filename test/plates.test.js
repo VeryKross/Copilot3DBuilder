@@ -66,6 +66,32 @@ test('a plate only makes room for a purge tower when it mixes colors', cad, asyn
   assert.deepEqual(layout.map((p) => p.length).sort(), [1, 4]);   // four red slabs fill a bed, corner included
 });
 
+test('a remembered design is rebuilt as soon as its file, sizes or edits change', cad, async () => {
+  const design = (width) => `from kit import *
+PARAMS = [Param("d", "Depth", 40, 10, 100)]
+def build(p):
+    return Design(parts=[Part("a", "A", box(0, 0, 0, ${width}, p["d"], 10), "${RED}")])
+`;
+  const file = path.join(folder, 'changing', 'design.py');
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, design(60));
+  const [width, depth] = [printers[0].bed[0], printers[0].bed[1]];
+  const corner = async () => { const [[a]] = (await app.call('POST /api/designs/:id/layout', 'changing', {})).layout; return [a.x, a.y]; };
+  assert.deepEqual(await corner(), [(width - 60) / 2, (depth - 40) / 2]);
+  fs.writeFileSync(file, design(80));
+  assert.deepEqual(await corner(), [(width - 80) / 2, (depth - 40) / 2]);
+  await app.call('PUT /api/designs/:id/values', 'changing', { values: { d: 50 } });
+  assert.deepEqual(await corner(), [(width - 80) / 2, (depth - 50) / 2]);
+  await app.call('PUT /api/designs/:id/edits', 'changing', { edits: [{ op: 'push', part: 'a', point: [80, 25, 5], normal: [1, 0, 0], distance: 20 }] });
+  assert.deepEqual(await corner(), [(width - 100) / 2, (depth - 50) / 2]);
+});
+
+test('exporting twice gives the same files', cad, async () => {
+  await slabs('repeat', [[112, 230, RED], [230, 100, RED]], {});
+  const stl = async () => (await app.call('POST /api/designs/:id/export', 'repeat', { formats: ['3mf', 'stl'] })).files.filter((f) => f.name.endsWith('.stl')).map((f) => fs.readFileSync(f.path, 'base64'));
+  assert.deepEqual(await stl(), await stl());
+});
+
 test('Bambu Studio slices plates with turned parts and with a purge tower', bambu, async () => {
   const turned = await slabs('turned', [[112, 230, RED], [230, 100, RED]], { printer: 'p1p' });
   assert.ok(turned.length === 1 && turned[0].some((i) => i.turned));

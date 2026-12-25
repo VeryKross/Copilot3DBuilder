@@ -1,4 +1,4 @@
-import { $, THREE, api, app, at, banner, canvas, fill, floatAt, h, mm, num, oops, press, slider, stage, toast } from './shared.js';
+import { $, THREE, api, app, at, banner, canvas, fill, floatAt, h, mm, num, oops, press, slider, stage, toast, waiting, working } from './shared.js';
 import { Playground } from './playground.js';
 import { clickEdit, closeEdit, editOptions, editsPanel, setEditHandler } from './edit.js';
 import { clickStress, enterStress, leaveStress, resetStress, stressOptions, stressPanel } from './stress.js';
@@ -15,8 +15,9 @@ async function open(id) {
 }
 
 async function refresh({ fit = false } = {}) {
-  app.state = await api('GET', at());
+  working('Building the model…', fit ? 150 : 500);
   try {
+    app.state = await api('GET', at());
     const model = await api('GET', at(`/model${app.version ? `?v=${app.version}` : ''}`));
     banner();
     show(model);
@@ -24,7 +25,7 @@ async function refresh({ fit = false } = {}) {
     banner('bad', `This design has an error: ${e.message}`);
     console.error(e.trace);
     return;
-  } finally { renderVersion(); }
+  } finally { working(); if (app.state) renderVersion(); }
   if (app.version) {
     banner('', `Viewing v${app.version}`,
       h('button', { class: 'primary', onclick: () => restore(app.version) }, 'Restore this version'),
@@ -35,7 +36,7 @@ async function refresh({ fit = false } = {}) {
 }
 
 function show(model) {
-  app.printer ??= app.state.print.printer ?? app.setup.printers[0]?.id;
+  app.printer = (app.setup.printers.find((p) => p.id === app.state.print.printer) ?? app.setup.printers[0])?.id;
   app.model = model;
   closeNote();
   app.measure = [];
@@ -67,20 +68,21 @@ function runChecks() {
 
 // ---------- sizes ----------
 
-let sending = false, waiting = null;
+let sending = false, queued = null;
 async function setValues(values) {
-  if (sending) { waiting = values; return; }
+  if (sending) { queued = values; return; }
   sending = true;
+  working('Updating the model…', 500);
   try {
     const { model, dirty } = await api('PUT', at('/values'), { values });
     app.state.dirty = dirty;
-    if (!waiting) { banner(); show(model); syncSizes(); renderParts(); renderVersion(); }
+    if (!queued) { banner(); show(model); syncSizes(); renderParts(); renderVersion(); }
   } catch (e) {
     console.error(e.trace);
-    if (!waiting) { banner('bad', "That size doesn't work for this shape, so nothing changed."); syncSizes(); }
+    if (!queued) { banner('bad', "That size doesn't work for this shape, so nothing changed."); syncSizes(); }
   } finally {
     sending = false;
-    if (waiting) { const next = waiting; waiting = null; setValues(next); }
+    if (queued) { const next = queued; queued = null; setValues(next); } else working();
   }
 }
 
@@ -162,7 +164,7 @@ function renderChecks() {
   fill($('#checks'), h('h2', {}, 'Checks'), ...(app.checks
     ? app.checks.map((c) => h('div', { class: `check ${c.level}` },
       h('span', { role: 'img', 'aria-label': mark[c.level][1] }, mark[c.level][0]), h('b', {}, c.title), c.detail && h('small', {}, c.detail)))
-    : [h('p', {}, 'Checking fit, movement and printability…')]));
+    : [waiting('Checking fit, movement and printability…')]));
 }
 
 function renderComments() {
@@ -254,14 +256,15 @@ async function enterTab(tab) {
     stage.setSection(null);
     setTool('look', false);
     if (tab === 'try') await enterTry();
-    else await enterBuild(() => { if (app.tab === 'build') renderSide(); });
   }
+  const ready = tab === 'build' && enterBuild(() => { if (app.tab === 'build') renderSide(); });
   renderSide();
   renderTools();
   renderPins();
   stage.invalidate();
+  await ready;
 }
-for (const b of document.querySelectorAll('nav button')) b.onclick = () => enterTab(b.dataset.tab).then(() => { if (b.dataset.tab !== 'try') stage.fit(b.dataset.tab === 'build' ? buildBox() : undefined); }).catch(oops);
+for (const b of document.querySelectorAll('nav button')) b.onclick = () => enterTab(b.dataset.tab).then(() => { if (b.dataset.tab !== 'try' && app.tab === b.dataset.tab) stage.fit(b.dataset.tab === 'build' ? buildBox() : undefined); }).catch(oops);
 
 function setTool(tool, remember = true) {
   if (remember) app.tool = tool;
@@ -606,12 +609,19 @@ function toggleDesigns(show) {
     app.setup.designs.map((d) => item(nameOf(d), () => open(d), { 'aria-current': String(d === app.id) })), h('hr'),
     item('New blank design', () => make({ name: 'New design' })),
     app.setup.examples.map((x) => item(`Example: ${nameOf(x).toLowerCase()}`, () => make({ example: x }))),
-    item('Open a file…', () => $('#file').click()), h('small', {}, `Saved in ${app.setup.folder}`));
+    item('Open a file…', () => $('#file').click()), h('small', {}, `Saved in ${app.setup.folder}`), app.setup.version && h('small', {}, `3D Builder ${app.setup.version}`));
 }
 $('#designs').onclick = () => toggleDesigns($('#design-menu').hidden);
 document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#design-wrap')) toggleDesigns(false); });
 
-async function reloadSetup() { app.setup = await api('GET', '/setup'); }
+async function reloadSetup() { app.setup = await api('GET', '/setup'); renderUpdate(); }
+
+/** A running copy keeps its old code after a plugin update, which looks like a fix that didn't work. */
+function renderUpdate() {
+  const { version, updated } = app.setup;
+  $('#update').hidden = !updated;
+  if (updated) $('#update').textContent = `Version ${updated} is installed, but this is still ${version}. Ask Copilot to "reload extensions", then open 3D Builder again.`;
+}
 
 async function importFile(file) {
   banner('', `Opening ${file.name}…`);
@@ -662,7 +672,8 @@ function listen() {
   events.onmessage = async ({ data }) => {
     const e = JSON.parse(data);
     try {
-      if (e.type === 'list') await reloadSetup();
+      if (e.type === 'updated') { app.setup.updated = e.version; renderUpdate(); }
+      else if (e.type === 'list') await reloadSetup();
       else if (e.type === 'picture') await picture(e);
       else if (e.type === 'show') { await reloadSetup(); await open(e.id); }
       if (e.id !== app.id) return;

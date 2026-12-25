@@ -92,6 +92,7 @@ Designs are saved in a `designs` folder in your project, or in `Documents\3D Bui
 | No filaments listed | Open Bambu Studio once and finish its setup so it knows your printer. |
 | Bambu Studio is somewhere unusual | Set `BAMBU_STUDIO` to the full path of `bambu-studio.exe`. |
 | "Could not launch" or "denied" the first time | Copilot needs your approval to start the extension. Approve it, then ask Copilot to "reload extensions", or start a new session. |
+| An update didn't change anything | Sessions that were already open keep running the old version. Ask Copilot to "reload extensions" and open 3D Builder again, or start a new session. The design menu shows which version is running. |
 | The canvas isn't offered | Start a new session, and check that `copilot plugin list` shows `3d-builder` without `[disabled]`. |
 | A size "doesn't work for this shape" | That combination isn't possible, such as a corner rounder than the wall allows. Ask Copilot to extend the range. |
 

@@ -69,8 +69,6 @@ export async function profile(kind, name, seen = []) {
   return merged;
 }
 
-export function forgetProfiles() { indexes.clear(); resolved.clear(); }
-
 /** Only the preset names and colours are read; the file also holds printer credentials. */
 async function studioState() {
   const { bambu } = findTools();
@@ -113,8 +111,29 @@ export async function listPrinters() {
     .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 
+/** Changes whenever a preset is added or edited, or Bambu Studio saves its state. */
+async function studioStamp() {
+  const { own } = await sources('filament');
+  const { bambu } = findTools();
+  const files = (await Promise.all(own.map(async (dir) => (await fsp.readdir(dir, { recursive: true }).catch(() => [])).map((f) => path.join(dir, f))))).flat();
+  const when = await Promise.all([path.join(bambu.data, 'BambuStudio.conf'), bambu.exe, ...files].map((f) => fsp.stat(f).then((s) => `${f}:${s.mtimeMs}`, () => f)));
+  return when.sort().join('|');
+}
+
+let lists = new Map(), stamp;   // printer id -> promise of its filaments
 export async function listFilaments(printer) {
   if (!printer.machine) return [];
+  const now = await studioStamp();
+  if (now !== stamp) { stamp = now; lists = new Map(); indexes.clear(); resolved.clear(); }
+  if (!lists.has(printer.id)) {
+    const list = readFilaments(printer);
+    lists.set(printer.id, list);
+    list.catch(() => lists.delete(printer.id));
+  }
+  return lists.get(printer.id);
+}
+
+async function readFilaments(printer) {
   const { own, builtIn } = await sources('filament');
   const { loaded, enabled } = await studioState();
   const mine = new Set((await Promise.all(own.map(index))).flatMap((m) => [...m.keys()]));
