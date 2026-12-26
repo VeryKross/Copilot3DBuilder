@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { findTools, settingsFile } from './tools.js';
 import { PLAIN, Slicer } from './slicers.js';
+import { HiddenPage } from './hidden.js';
 import { startMovie } from './movie.js';
 import { AI_NOTE, SITES, added, checklist, cleanWords, listing, summaryOf, supportsLine, todo } from './publish.js';
 import { needs } from './viewer/needs.js';
@@ -104,8 +105,8 @@ class Worker {
 
 // ---------- server ----------
 
-/** patience is how long to give a canvas that's still opening, in ms. */
-export async function startServer({ designs, port = 0, patience = 15_000 }) {
+/** patience is how long to wait for something that can draw, in ms. */
+export async function startServer({ designs, port = 0, patience = 25_000 }) {
   await fsp.mkdir(designs, { recursive: true });
   const cad = new Worker();
   // Slow jobs get their own FreeCAD, so the view and the print plates never queue behind them.
@@ -115,13 +116,24 @@ export async function startServer({ designs, port = 0, patience = 15_000 }) {
   const tell = (res, event) => res.write(`data: ${JSON.stringify(event)}\n\n`);
   const emit = (event) => { for (const res of listeners.keys()) tell(res, event); };
   let origins = [];
-  /** An open viewer: the one with this name, or else the newest. Opening the canvas returns before its page has connected, so wait a little for one. */
+  const hidden = new HiddenPage();
+  /**
+   * Something that can draw: the viewer with this name, or else the newest. Opening the canvas returns before its page has
+   * connected, and the app can unload that page while the user looks at something else. So wait a little, then use a hidden page.
+   */
   async function viewerFor(name) {
-    const pick = () => { const open = [...listeners]; return (open.findLast(([, n]) => n === name) || open.at(-1))?.[0]; };
-    for (const until = Date.now() + patience; !pick() && Date.now() < until;) await new Promise((resolve) => { setTimeout(resolve, 100); });
-    const found = pick();
-    if (!found) throw fail(409, `The 3D Builder canvas isn't connected, so there's nothing to draw with. Open it, or open ${origins[0]} in the browser canvas, then try again.`);
-    return found;
+    const pick = () => { const open = [...listeners]; return open.findLast(([, n]) => n === name) || open.findLast(([, n]) => n !== 'hidden') || open.at(-1); };
+    let tried = false;
+    for (const asked = Date.now(); ; await new Promise((resolve) => { setTimeout(resolve, 100); })) {
+      const [found, who] = pick() || [];
+      if (who === 'hidden') hidden.keep();
+      if (found) return found;
+      if (Date.now() - asked > patience) throw fail(409, `The 3D Builder canvas isn't connected, so there's nothing to draw with. Open it, or open ${origins[0]} in the browser canvas, then try again.`);
+      if (tried || Date.now() - asked < 3000) continue;
+      tried = true;
+      const { browser } = findTools();
+      if (browser) hidden.open(browser, `${origins[0]}/draw.html`).catch(() => {});
+    }
   }
 
   const locks = new Map();
@@ -371,9 +383,10 @@ export async function startServer({ designs, port = 0, patience = 15_000 }) {
       for (const dir of [images, extras]) await fsp.mkdir(dir);
       const { design, printer, split, out } = await plan(id, { v, formats: ['stl', 'step'] }, files);
       const src = await source(id, v), { title, summary, movie } = (await kitFacts(id, design)).words, notes = [], { ffmpeg } = findTools();
+      const drawKit = (to) => render({ id, v, cover, layout: out.layout, bed: printer.bed.slice(0, 2), words: { title, summary }, film: movie && !!ffmpeg && design.steps.length > 0 }, { images, extras, ffmpeg, notes }, to);
       const to = await viewerFor(viewer);
       const jobs = await Promise.allSettled([   // let them all finish, so none is still writing when the folder is cleared away
-        render({ id, v, cover, layout: out.layout, bed: printer.bed.slice(0, 2), words: { title, summary }, film: movie && !!ffmpeg && design.steps.length > 0 }, { images, extras, ffmpeg, notes }, to),
+        drawKit(to).catch(async (e) => { if (!e.left) throw e; return drawKit(await viewerFor()); }),   // the canvas went away, so start over with another
         toProject(id, { v }, { slice: true, byColor: split, saveIn: files }).catch((e) => { if (!e.status) throw e; notes.push(e.message); return null; }),
         checker.call('check', { ...src, bed: printer.bed, avoid: printer.avoid || [] }, 300_000),
       ]);
@@ -428,8 +441,8 @@ export async function startServer({ designs, port = 0, patience = 15_000 }) {
         if (finish === reject) for (const m of movies.values()) await drop(m);
         finish(value);
       };
-      const wait = () => { clearTimeout(timer); timer = setTimeout(() => end(reject, fail(504, "The viewer didn't send the pictures. Keep 3D Builder open while they're made.")), 60_000); };
-      const gone = () => end(reject, fail(409, 'The viewer was closed before the pictures were ready'));
+      const wait = () => { hidden.keep(); clearTimeout(timer); timer = setTimeout(() => end(reject, fail(504, "The viewer didn't send the pictures. Keep 3D Builder open while they're made.")), 60_000); };
+      const gone = () => end(reject, Object.assign(fail(409, 'The viewer was closed before the pictures were ready'), { left: true }));
       to.on('close', gone);
       renders.set(key, {
         save: async (name, data) => {
@@ -786,7 +799,7 @@ export async function startServer({ designs, port = 0, patience = 15_000 }) {
     url: origins[0], designs, picture, emit,
     /** Run a route directly, as the canvas actions do. */
     call: (key, ...args) => routes[key](...args),
-    close: () => { clearInterval(updates); watcher.close(); cad.stop(); checker.stop(); solver.stop(); server.closeAllConnections(); server.close(); },
+    close: () => { hidden.close(); clearInterval(updates); watcher.close(); cad.stop(); checker.stop(); solver.stop(); server.closeAllConnections(); server.close(); },
   };
 }
 

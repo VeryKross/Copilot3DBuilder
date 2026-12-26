@@ -128,6 +128,14 @@ test('parts that differ in color get their own plates unless the user puts them 
   assert.deepEqual(await ids('hinged-box'), [['base', 'lid', 'pin']]);
 });
 
+test('Copilot can look at a design when no canvas is on screen', { skip: cad.skip || (tools.browser ? false : 'Edge or Chrome is not installed') }, async () => {
+  const { id } = await app.call('POST /api/designs', { example: 'hinged-box', name: 'unseen' });
+  const [closed, open] = await Promise.all([app.picture(id, { view: 'iso' }), app.picture(id, { view: 'iso', joints: { Lid: 90 } })]);
+  const pictures = [closed, open].map(({ file }) => fs.readFileSync(file));
+  assert.ok(pictures.every((p) => p.subarray(1, 4).toString() === 'PNG' && p.length > 20_000), 'real drawings, not blanks');
+  assert.ok(!pictures[0].equals(pictures[1]) && /iso-lid-90\.png$/.test(open.file));
+});
+
 test('stress estimate matches beam theory', cad, async () => {
   await make('beam', beam);
   const r = await app.call('POST /api/designs/:id/stress', 'beam', { part: 'beam', held: [[0, 5, 5]], pushed: [[100, 5, 5]], kg: 10 / 9.81 });

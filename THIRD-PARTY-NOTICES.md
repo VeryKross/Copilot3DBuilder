@@ -17,3 +17,4 @@ These programs are used if installed, and are not included:
 | [Bambu Studio](https://github.com/bambulab/BambuStudio) | Filament profiles, print estimates and print projects |
 | [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) | The same, for people who use it instead |
 | [FFmpeg](https://ffmpeg.org), with x264 | Assembly movies |
+| Microsoft Edge or Google Chrome | Drawing pictures when the canvas isn't on screen |

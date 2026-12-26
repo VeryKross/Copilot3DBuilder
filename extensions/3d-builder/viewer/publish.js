@@ -1,6 +1,6 @@
 // Publish: gathers what a model library asks for into one folder, ready to upload by hand.
 import { $, api, app, at, fill, h, oops, stage, toast, waiting } from './shared.js';
-import { shoot } from './studio.js';
+import { makePictures } from './answer.js';
 
 const view = { kit: null, asked: null, problem: null, busy: '' };
 let redraw = () => {}, unsaved = {}, owner, timer, saving = Promise.resolve();
@@ -71,19 +71,7 @@ async function make() {
 }
 
 /** The server asked this window for pictures. */
-export async function sendPictures({ design, v, job, layout, bed, cover, words, film }) {
-  const send = async (name, blob) => {
-    const res = await fetch(`/api/renders/${job}/${name}`, { method: 'POST', body: blob });
-    if (!res.ok) throw new Error((await res.json()).error);
-  };
-  let error, filmErrors;
-  try {
-    const model = await api('GET', `/designs/${design}/model${v ? `?v=${v}` : ''}`);
-    ({ filmErrors } = await shoot({ model, layout, bed, cover, words }, send, film && send, progress));
-    progress('Finishing the files and text…');
-  } catch (e) { console.error(e); error = e.message; }
-  await api('POST', `/renders/${job}`, { error, filmErrors });
-}
+export const sendPictures = (event) => makePictures(event, progress);
 
 // ---------- panel ----------
 

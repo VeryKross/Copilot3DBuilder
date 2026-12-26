@@ -37,7 +37,7 @@
         },
         {
           "name": "look",
-          "description": "Save a picture of a design as it is now and return its path, so you can view it. Doesn't change what the user sees. Needs the canvas open, and waits for one that's still opening. A detailed design can take a minute the first time. Look from several angles before saying a design is done.",
+          "description": "Save a picture of a design as it is now and return its path, so you can view it. Doesn't change what the user sees, and works even if the canvas isn't on screen. A detailed design can take a minute the first time. Look from several angles before saying a design is done.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -93,7 +93,7 @@
         },
         {
           "name": "publish_kit",
-          "description": "Write a design's listing and gather it with pictures, a turning GIF, print files, and an assembly movie (with a version under 30 seconds) and PDF made from its steps, in its publish folder, ready for the user to upload to sites like MakerWorld or Printables. Doesn't upload anything. Returns what's still to do. Needs the canvas open, and takes up to a minute or two with the movie.",
+          "description": "Write a design's listing and gather it with pictures, a turning GIF, print files, and an assembly movie (with a version under 30 seconds) and PDF made from its steps, in its publish folder, ready for the user to upload to sites like MakerWorld or Printables. Doesn't upload anything. Returns what's still to do. Takes up to a minute or two with the movie.",
           "inputSchema": {
             "type": "object",
             "properties": {

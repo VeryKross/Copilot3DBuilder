@@ -3,7 +3,7 @@ import { Playground } from './playground.js';
 import { clickEdit, closeEdit, editOptions, editsPanel, setEditHandler } from './edit.js';
 import { clickStress, enterStress, leaveStress, resetStress, stressOptions, stressPanel } from './stress.js';
 import { buildBox, buildPanel, enterBuild, forgetBuild, leaveBuild } from './build.js';
-import { look } from './look.js';
+import { takePicture } from './answer.js';
 import { kitChanged, sendPictures } from './publish.js';
 // ---------- loading ----------
 
@@ -641,18 +641,6 @@ zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.dataset.drop
 zone.addEventListener('dragleave', () => { delete zone.dataset.drop; });
 zone.addEventListener('drop', (e) => { e.preventDefault(); delete zone.dataset.drop; if (e.dataTransfer.files[0]) importFile(e.dataTransfer.files[0]); });
 
-// ---------- pictures for Copilot ----------
-
-let drawing = Promise.resolve();
-/** Take a picture, one at a time. Whatever happens, answer: Copilot is waiting. */
-function picture({ id, shot, options }) {
-  drawing = drawing.then(async () => {
-    const answer = {};
-    try { answer.image = look(await api('GET', `/designs/${id}/model`), options); } catch (e) { console.error(e); answer.error = e.message; }
-    await api('POST', `/pictures/${shot}`, answer);
-  }).catch(console.error);
-}
-
 // ---------- live updates and start ----------
 
 function listen() {
@@ -670,7 +658,7 @@ function listen() {
         forgetBuild();
         if (app.tab === 'build' && app.model) await enterTab('build');
       }
-      else if (e.type === 'picture') picture(e);
+      else if (e.type === 'picture') takePicture(e);
       else if (e.type === 'render') await sendPictures(e);
       else if (e.type === 'show' && (e.id !== app.id || app.version)) { await reloadSetup(); await open(e.id); }
       if (e.id !== app.id) return;

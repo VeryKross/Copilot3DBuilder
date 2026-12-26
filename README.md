@@ -127,6 +127,7 @@ Two things to know before you upload:
 - **Test real loads for real.** Stress results assume a solid part and a steady load. They ignore infill, joints, tipping and impacts.
 - **Designs are code.** Opening one runs its `design.py` on your PC, so only open designs from people you trust.
 - **It stays local.** The viewer only accepts connections from your own PC. From your slicer it reads printer, print and filament presets, and which ones you use. It never changes the slicer's settings.
+- **Copilot can look without you.** The app may unload the canvas while you're in another session. Pictures are then drawn by an Edge or Chrome page with no window, which closes when it's been idle for a minute and a half.
 - Copilot is told not to design weapons or copy copyrighted characters.
 
 ## Troubleshooting
@@ -157,7 +158,7 @@ This needs Node.js 22.15 or later. `npm install && npm run vendor` refreshes the
 
 | Folder | Holds |
 |---|---|
-| `extensions/3d-builder` | The canvas: `extension.mjs`, `server.js`. Slicers: `slicers.js`, `profiles.js`, and `opc.js` for OrcaSlicer's packed profiles. Publish kits: `publish.js` for text, `movie.js` for FFmpeg |
+| `extensions/3d-builder` | The canvas: `extension.mjs`, `server.js`. Slicers: `slicers.js`, `profiles.js`, and `opc.js` for OrcaSlicer's packed profiles. Publish kits: `publish.js` for text, `movie.js` for FFmpeg. Drawing without the canvas: `hidden.js` |
 | `extensions/3d-builder/engine` | FreeCAD side: building, checks, stress, the assembly PDF |
 | `extensions/3d-builder/viewer` | Browser side |
 | `extensions/3d-builder/examples` | Example designs |

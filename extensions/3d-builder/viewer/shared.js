@@ -1,6 +1,7 @@
+import { api } from './api.js';
 import { Stage, THREE } from './stage.js';
 
-export { THREE };
+export { THREE, api };
 export const $ = (sel) => document.querySelector(sel);
 export const canvas = $('#view');
 export const stage = new Stage(canvas);
@@ -24,13 +25,6 @@ export function h(tag, props = {}, ...kids) {
 const present = (kids) => kids.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false);
 export const fill = (el, ...kids) => el?.replaceChildren(...present(kids));
 
-export async function api(method, path, body) {
-  const res = await fetch(`/api${path}`, {
-    method, headers: body ? { 'content-type': 'application/json' } : {}, body: body && JSON.stringify(body) });
-  const data = await res.json();
-  if (!res.ok) throw Object.assign(new Error(data.error), { trace: data.trace, status: res.status });
-  return data;
-}
 export const at = (path = '') => `/designs/${app.id}${path}`;
 export const num = (v, d = 1) => Number(v.toFixed(d)).toString();
 export const mm = (v) => `${num(v, 2)} mm`;

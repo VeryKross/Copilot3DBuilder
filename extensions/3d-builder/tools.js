@@ -50,8 +50,15 @@ function ffmpeg() {
   return first([...(env.PATH || env.Path || '').split(path.delimiter), ...usual].filter(Boolean).map((dir) => path.join(dir.replace(/^"|"$/g, ''), exe)));
 }
 
+/** Draws pictures when the canvas isn't on screen. Edge comes with Windows. */
+function browser() {
+  if (env.BUILDER_BROWSER) return first([env.BUILDER_BROWSER]);
+  return first(mac ? ['Microsoft Edge', 'Google Chrome'].map((name) => `/Applications/${name}.app/Contents/MacOS/${name}`)
+    : [env['ProgramFiles(x86)'], env.ProgramFiles, env.LOCALAPPDATA].filter(Boolean).flatMap((dir) => [path.join(dir, 'Microsoft', 'Edge', 'Application', 'msedge.exe'), path.join(dir, 'Google', 'Chrome', 'Application', 'chrome.exe')]));
+}
+
 /** Looked up each time so installing something doesn't need a restart. */
-export const findTools = () => ({ freecad: freecad(), bambu: bambu(), orca: orca(), ffmpeg: ffmpeg() });
+export const findTools = () => ({ freecad: freecad(), bambu: bambu(), orca: orca(), ffmpeg: ffmpeg(), browser: browser() });
 
 /** Choices that apply to every design, kept outside the plugin so updates don't reset them. */
 export const settingsFile = () => path.join(env.COPILOT_HOME || path.join(home, '.copilot'), 'extensions', '3d-builder', 'artifacts', 'settings.json');
