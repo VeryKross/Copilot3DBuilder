@@ -11,7 +11,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { findTools, settingsFile } from './tools.js';
 import { PLAIN, Slicer } from './slicers.js';
 import { startMovie } from './movie.js';
-import { AI_NOTE, SITES, checklist, cleanWords, listing, summaryOf, todo } from './publish.js';
+import { AI_NOTE, SITES, added, checklist, cleanWords, listing, summaryOf, todo } from './publish.js';
 import { needs } from './viewer/needs.js';
 
 const ROOT = import.meta.dirname;
@@ -305,7 +305,7 @@ export async function startServer({ designs, port = 0 }) {
     const there = made && fs.existsSync(kitDir(id));
     const stale = !!there && made.from !== hash(await fingerprint(designDir(id)));
     return { words: facts.words, folder: kitDir(id), made: there ? { at: made.at, files: Object.keys(made.files), kept: made.kept } : null,
-      todo: todo({ ...facts, ...made, made: there, stale }), sites: SITES,
+      todo: todo({ ...facts, ...made, made: there, stale }), added: added({ ...facts, ...(there && made) }), sites: SITES,
       movie: !facts.steps.length ? 'no-steps' : findTools().ffmpeg ? 'yes' : 'no-ffmpeg' };
   }
 

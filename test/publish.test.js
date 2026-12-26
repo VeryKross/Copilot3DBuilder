@@ -74,6 +74,9 @@ test('a kit needs an open viewer, then gathers text, pictures and files', cad, a
   assert.match(open(state), /Install Bambu Studio or OrcaSlicer.*0 of 3.*license/);
   assert.match(fs.readFileSync(kit('assembly.pdf'), 'latin1'), /^%PDF[^]*Desk stand: assembly guide/);
   assert.equal(state.movie, 'no-ffmpeg');
+  assert.deepEqual(state.added.map(([name]) => name), ['Parts to print', 'Print settings', 'You also need', 'Assembly']);
+  assert.ok(state.added.every(([name, text]) => read('listing.txt').includes(`${name.toUpperCase()}\n${text}`)), 'the panel shows what the file says');
+  assert.ok(!JSON.stringify(state.added).includes('Use a brim'), 'tips have their own box');
   assert.ok(!asked.film && !read('checklist.txt').includes('assembly.mp4'), 'no movie is asked for or mentioned without FFmpeg');
 });
 

@@ -149,14 +149,14 @@ aside td:nth-child(2) { font-weight: 600; }
 .words { display: grid; gap: 10px; }
 .words label { display: grid; gap: 4px; }
 .stack + .words { margin-top: 10px; }
-.words textarea { width: 100%; resize: vertical; }
-.words input[type=text] { width: 100%; }
+.words textarea { width: 100%; resize: vertical; field-sizing: content; max-height: 420px; }
 .words .tick { grid-template-columns: auto 1fr; align-items: center; gap: 8px; cursor: pointer; }
 .words input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .orbit { display: block; width: 100%; margin: 10px 0 0; border: 1px solid var(--line); border-radius: 8px; aspect-ratio: 4 / 3; }
 video.orbit { aspect-ratio: 16 / 9; background: #15181c; }
 aside details { border-top: 1px solid var(--line); padding: 6px 0; }
 aside summary { cursor: pointer; min-height: 24px; }
+.listed { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 aside details ul { margin: 4px 0; padding-left: 20px; color: var(--muted); }
 aside a { color: var(--accent); }
 

@@ -1,12 +1,12 @@
 {
   "name": "copilot-3d-builder",
-  "metadata": { "description": "3D design workbench for GitHub Copilot.", "version": "0.6.0" },
+  "metadata": { "description": "3D design workbench for GitHub Copilot.", "version": "0.6.1" },
   "owner": { "name": "Ken Ross", "url": "https://github.com/VeryKross" },
   "plugins": [
     {
       "name": "3d-builder",
       "description": "Design, test and print 3D parts with GitHub Copilot: parametric models, stress tests, physics, assembly steps, print plates split by color for Bambu Studio or OrcaSlicer, and folders ready to share on sites like MakerWorld, with an assembly movie and PDF.",
-      "version": "0.6.0",
+      "version": "0.6.1",
       "author": { "name": "Ken Ross", "url": "https://github.com/VeryKross" },
       "repository": "https://github.com/VeryKross/Copilot3DBuilder",
       "license": "MIT",

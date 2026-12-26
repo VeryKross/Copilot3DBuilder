@@ -82,22 +82,28 @@ function printLines({ words, print, supports, parts }) {
   return [...out, ...lines(words.tips).map((l) => `- ${l}`)];
 }
 
-/** listing.txt: plain text, so it pastes into any site's form. */
-export function listing(kit) {
-  const { words, parts, supplies, steps } = kit;
+/** The parts of the listing that come from the design and the slicer, as [name, text]. */
+function facts(kit) {
+  const { parts, supplies, steps } = kit;
   const printed = parts.filter((p) => p.make === 'print'), others = parts.filter((p) => p.make !== 'print');
   const extra = [
     ...others.map((p) => `- ${p.name}: ${size(p.size)}, ${p.material}${p.notes ? `. ${p.notes}` : ''}`),
     ...supplies.map((s) => `- ${[s.name, s.quantity].filter(Boolean).join(': ')}${s.note ? ` (${s.note})` : ''}`),
   ];
-  const sections = [
-    ['Title', words.title], ['Summary', words.summary], ['Description', words.description],
+  return [
     ['Parts to print', printed.map((p) => `- ${p.name}: ${size(p.size)}${p.notes ? `. ${p.notes}` : ''}`).join('\n')],
     ['Print settings', printLines(kit).join('\n')],
     ['You also need', extra.join('\n')],
     ['Assembly', steps.map((s, i) => `${i + 1}. ${sentence(s.title)}${s.text ? ` ${s.text}` : ''}`).join('\n')],
-    ['Tags', words.tags.join(', ')], ['How AI was used', words.ai],
-  ];
+  ].filter(([, text]) => text);
+}
+/** The same without what the user wrote, to show beside the boxes they write in. */
+export const added = (kit) => facts({ ...kit, words: { ...kit.words, tips: '', printed: false } });
+
+/** listing.txt: plain text, so it pastes into any site's form. */
+export function listing(kit) {
+  const { words } = kit;
+  const sections = [['Title', words.title], ['Summary', words.summary], ['Description', words.description], ...facts(kit), ['Tags', words.tags.join(', ')], ['How AI was used', words.ai]];
   return `${sections.filter(([, text]) => text).map(([name, text]) => `${name.toUpperCase()}\n${text}`).join('\n\n')}\n`;
 }
 

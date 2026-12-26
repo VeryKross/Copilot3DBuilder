@@ -95,11 +95,14 @@ export function publishPanel(render) {
   if (view.problem) return [h('p', {}, view.problem)];
   const making = view.busy && h('button', { class: 'primary working', disabled: true }, h('i', { class: 'spinner', 'aria-hidden': 'true' }), h('span', { id: 'making', role: 'status' }, view.busy));
   if (!view.kit) return [making ? h('div', { class: 'stack' }, making) : waiting('Loading…')];
-  const { words, made, todo, sites, movie } = view.kit;
+  const { words, made, todo, added, sites, movie } = view.kit;
   const text = (key, label, rowsTall, props = {}) => {
     const value = Array.isArray(words[key]) ? words[key].join(', ') : words[key];
-    const box = rowsTall ? h('textarea', { rows: rowsTall, oninput: () => type(key, box.value), ...props }, value)
-      : h('input', { type: 'text', value, oninput: () => type(key, box.value), ...props });
+    const typed = () => {
+      if (!rowsTall && box.value.includes('\n')) box.value = box.value.replace(/\s*\n\s*/g, ' ');   // wraps to show it all, but stays one line
+      type(key, box.value);
+    };
+    const box = h('textarea', { rows: rowsTall || 1, oninput: typed, ...props }, value);
     return h('label', {}, label, box);
   };
   const count = (folder) => made.files.filter((f) => f.startsWith(folder)).length, has = (name) => made.files.includes(name);
@@ -120,11 +123,14 @@ export function publishPanel(render) {
     movie === 'no-ffmpeg' && h('p', {}, `Want a movie of how it goes together? Install FFmpeg by running "${/Mac/.test(navigator.platform) ? 'brew install ffmpeg' : 'winget install Gyan.FFmpeg'}" in a terminal, then make the kit again.`),
     h('h2', {}, 'Before you publish'), h('div', { id: 'todo' }, rows(todo)),
     h('h2', {}, 'Listing'),
-    h('p', {}, `Ask Copilot to "write the listing for this design", or fill it in here. Sizes, print settings, times and assembly steps are added for you.${made ? ' Changes go straight into listing.txt.' : ''}`),
+    h('p', {}, `Ask Copilot to "write the listing for this design", or fill it in here.${made ? ' Changes go straight into listing.txt.' : ''}`),
     h('div', { class: 'words' },
-      text('title', 'Title', 0, { maxLength: 120 }), text('summary', 'One-line summary', 0, { maxLength: 120 }), text('description', 'Description', 5),
-      text('tips', 'Printing tips, one per line', 3), text('tags', 'Tags, separated by commas'), text('ai', 'How AI was used', 4),
+      text('title', 'Title', 0, { maxLength: 120 }), text('summary', 'One-line summary', 0, { maxLength: 120 }), text('description', 'Description', 4),
+      text('tips', 'Printing tips, one per line', 2, { placeholder: 'None yet' }), text('tags', 'Tags, separated by commas', 0, { placeholder: 'None yet' }), text('ai', 'How AI was used', 4),
       h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: !!words.printed, onchange: (e) => type('printed', e.target.checked) }), "I've printed this and it works")),
+    h('h2', {}, 'Added to the listing for you'),
+    h('p', {}, `From the design${made ? ' and your slicer' : '. Print settings and time come from your slicer when you make the kit'}.`),
+    added.map(([name, lines]) => h('details', { open: true }, h('summary', {}, name), h('p', { class: 'listed' }, lines))),
     h('h2', {}, 'What each site needs'),
     sites.map((s) => h('details', {}, h('summary', {}, s.name), h('ul', {}, s.needs.map((n) => h('li', {}, n))), h('a', { href: s.url, target: '_blank', rel: 'noopener' }, s.url.replace('https://', '')))),
   ];
