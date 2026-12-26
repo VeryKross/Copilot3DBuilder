@@ -8,6 +8,7 @@ export const SITES = [
     'At least 3 photos of the finished print, from different angles.',
     'A print profile: upload a 3MF project saved by Bambu Studio.',
     'The cover can be a render if it closely matches the model.',
+    'A video is optional. Keep it under 30 seconds: it refuses long ones.',
     'Tag models made mostly with AI as AIGC.'] },
   { name: 'Printables', url: 'https://www.printables.com', needs: [
     'The AI tag, unless AI played only a minor part.',
@@ -111,7 +112,7 @@ export function todo({ words, parts, steps, photos, imported, stale, made, files
     [words.tags.length > 0, 'Add a few tags so people can find it'],
     parts.length > 1 && [steps.length > 0, steps.length ? 'Assembly steps' : 'No assembly steps yet. Ask Copilot to write them.'],
     [!!words.printed, 'Print it, and check that it fits and works'],
-    [photos >= PHOTOS_WANTED, `Photos of the finished print in the photos folder: ${photos} of ${PHOTOS_WANTED}`],
+    [photos >= PHOTOS_WANTED, `Photos of the finished print in the photos folder: ${photos}${photos < PHOTOS_WANTED ? ` of ${PHOTOS_WANTED}` : ''}`],
     [!!words.ai, 'Say how AI was used'],
     imported && [false, 'This started from an imported file. If someone else made it, check that its license allows sharing changes, and credit them.'],
     [false, 'Pick a license on each site as you upload'],
@@ -129,7 +130,7 @@ WHAT'S IN THIS FOLDER
 
 listing.txt   Copy each part into the site's form.
 images        Renders of the model and its print plates. 01-cover.png is the cover.
-orbit.gif     The model turning around once.${has('assembly.mp4') ? '\nassembly.mp4  A movie of how it goes together. It has no sound, so add music if you like.' : ''}${has('assembly.pdf') ? '\nassembly.pdf  The same steps with pictures, for people who want to print them.' : ''}
+orbit.gif     The model turning around once.${has('assembly.mp4') ? '\nassembly.mp4  A movie of how it goes together. It has no sound, so add music if you like.' : ''}${has('assembly-short.mp4') ? '\nassembly-short.mp4\n              The same in under 30 seconds, for sites that refuse longer videos, such as MakerWorld.' : ''}${has('assembly.pdf') ? '\nassembly.pdf  The same steps with pictures, for people who want to print them.' : ''}
 files         The slicer project, an STL for each part, and a STEP file for other CAD programs.
 photos        Put your own photos of the finished print here.
 

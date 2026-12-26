@@ -380,7 +380,7 @@ export async function startServer({ designs, port = 0 }) {
       for (const name of Object.keys(before)) if (await isOurs(id, name, before)) await fsp.rm(path.join(kitDir(id), name), { force: true });
       for (const name of await fsp.readdir(files)) await fillIn(id, `files/${name}`, await fsp.readFile(path.join(files, name)), kit);
       for (const name of pictures) await fillIn(id, name.endsWith('.gif') ? name : `images/${name}`, await fsp.readFile(path.join(images, name)), kit);
-      for (const name of ['assembly.mp4', 'assembly.pdf']) { const data = await fsp.readFile(path.join(extras, name)).catch(() => null); if (data?.length) await fillIn(id, name, data, kit); }
+      for (const name of ['assembly.mp4', 'assembly-short.mp4', 'assembly.pdf']) { const data = await fsp.readFile(path.join(extras, name)).catch(() => null); if (data?.length) await fillIn(id, name, data, kit); }
       const about = { print, notes, supports, title, summary };
       await writeTexts(id, { ...await kitFacts(id, design), ...about, made: true }, kit);
       await fsp.mkdir(path.join(kitDir(id), 'photos'), { recursive: true });
@@ -402,20 +402,21 @@ export async function startServer({ designs, port = 0 }) {
   const renders = new Map();   // job -> what to do with the pictures it sends
   /**
    * Ask one open viewer for a set of pictures. Resolves to their names once they're all in the images folder.
-   * Pictures for the PDF, and the movie as it's drawn, go in the extras folder.
+   * Pictures for the PDF, and the movies as they're drawn, go in the extras folder.
    */
   function render(job, { images, extras, ffmpeg, notes }, viewer) {
     const open = [...listeners], [to] = open.findLast(([, name]) => name === viewer) || open.at(-1) || [];
     if (!to) throw fail(409, 'Open the 3D Builder canvas first');
-    const key = randomUUID(), names = [], movie = job.film && startMovie(ffmpeg, path.join(extras, 'assembly.mp4'));
-    const dropMovie = async () => { await movie.stop(); await fsp.rm(path.join(extras, 'assembly.mp4'), { force: true }).catch(() => {}); };
+    const key = randomUUID(), names = [], movies = new Map((job.film ? [['film', 'assembly.mp4'], ['film-short', 'assembly-short.mp4']] : [])
+      .map(([name, file]) => [name, { file: path.join(extras, file), movie: startMovie(ffmpeg, path.join(extras, file)) }]));
+    const drop = async ({ movie, file }) => { await movie.stop(); await fsp.rm(file, { force: true }).catch(() => {}); };
     return new Promise((resolve, reject) => {
       let timer;
       const end = async (finish, value) => {
         clearTimeout(timer);
         renders.delete(key);
         to.off('close', gone);
-        if (movie && finish === reject) await dropMovie();
+        if (finish === reject) for (const m of movies.values()) await drop(m);
         finish(value);
       };
       const wait = () => { clearTimeout(timer); timer = setTimeout(() => end(reject, fail(504, "The viewer didn't send the pictures. Keep 3D Builder open while they're made.")), 60_000); };
@@ -423,19 +424,22 @@ export async function startServer({ designs, port = 0 }) {
       to.on('close', gone);
       renders.set(key, {
         save: async (name, data) => {
-          if (!/^(film|[a-z0-9-]{1,60}\.(png|gif)|page-[a-z0-9-]{1,20}\.jpg)$/.test(name)) throw fail(400, 'Bad picture name');
+          if (!/^(film(-short)?|[a-z0-9-]{1,60}\.(png|gif)|page-[a-z0-9-]{1,20}\.jpg)$/.test(name)) throw fail(400, 'Bad picture name');
           wait();
-          if (name === 'film') return movie?.write(data);
+          if (name.startsWith('film')) return movies.get(name)?.movie.write(data);
           const page = name.endsWith('.jpg');
           await fsp.writeFile(path.join(page ? extras : images, name), data);
           if (!page) names.push(name);
         },
-        done: async ({ error, filmError }) => {
+        done: async ({ error, filmErrors = {} }) => {
           if (error) return end(reject, fail(422, `The pictures couldn't be made. ${error}`));
           clearTimeout(timer);
           to.off('close', gone);   // everything has arrived, so the viewer can go
-          const wrong = movie && (filmError || await movie.finish());
-          if (wrong) { await dropMovie(); notes.push(`The assembly movie couldn't be made: ${wrong}`); }
+          for (const [name, m] of movies) {
+            if (name === 'film-short' && !m.movie.started && !filmErrors[name]) continue;   // the full one is short enough
+            const wrong = filmErrors[name] || await m.movie.finish();
+            if (wrong) { await drop(m); notes.push(`The ${name === 'film' ? 'assembly' : 'short'} movie couldn't be made: ${wrong}`); }
+          }
           return end(resolve, names);
         },
       });
@@ -729,7 +733,7 @@ export async function startServer({ designs, port = 0 }) {
     if (req.method !== 'GET') throw fail(405, 'Not allowed');
     const file = /^\/files\/([^/]+)\/([^/\\]+)$/.exec(where);
     if (file) return sendFile(res, path.join(designDir(file[1]), 'exports'), file[2], { 'content-disposition': `attachment; filename="${file[2].replace(/["\r\n]/g, '')}"` });
-    const kit = /^\/published\/([^/]+)\/(orbit\.gif|assembly\.(?:mp4|pdf)|images\/[\w-]+\.png)$/.exec(where);
+    const kit = /^\/published\/([^/]+)\/(orbit\.gif|assembly(?:-short)?\.mp4|assembly\.pdf|images\/[\w-]+\.png)$/.exec(where);
     if (kit) return sendFile(res, kitDir(kit[1]), kit[2], {}, req.headers.range);
     return sendFile(res, path.join(ROOT, 'viewer'), where === '/' ? 'index.html' : where.slice(1));
   }

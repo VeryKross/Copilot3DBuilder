@@ -19,6 +19,7 @@ export function startMovie(ffmpeg, file, fps = 30) {
     });
   };
   return {
+    get started() { return !!p; },
     write: (data) => new Promise((resolve) => { if (!p) start(data); p.stdin.write(data, () => resolve()); }),
     finish: async () => { if (!p) return 'No frames arrived'; p.stdin.end(); return ended; },
     stop: async () => { p?.kill(); return ended; },

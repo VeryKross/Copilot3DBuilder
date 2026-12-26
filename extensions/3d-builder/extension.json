@@ -93,7 +93,7 @@
         },
         {
           "name": "publish_kit",
-          "description": "Write a design's listing and gather it with pictures, a turning GIF, print files, and an assembly movie and PDF made from its steps, in its publish folder, ready for the user to upload to sites like MakerWorld or Printables. Doesn't upload anything. Returns what's still to do. Needs the canvas open, and takes up to a minute or two with the movie.",
+          "description": "Write a design's listing and gather it with pictures, a turning GIF, print files, and an assembly movie (with a version under 30 seconds) and PDF made from its steps, in its publish folder, ready for the user to upload to sites like MakerWorld or Printables. Doesn't upload anything. Returns what's still to do. Needs the canvas open, and takes up to a minute or two with the movie.",
           "inputSchema": {
             "type": "object",
             "properties": {

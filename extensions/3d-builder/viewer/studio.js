@@ -3,6 +3,7 @@ import { GIFEncoder, applyPalette, quantize } from 'gifenc';
 import { film, pages } from './film.js';
 import { aim, breathe, corners, draw, fit, place, resize, toBlob } from './lens.js';
 import { Stage, THREE, VIEWS } from './stage.js';
+import { SHORT } from './steps.js';
 
 const PICTURE = [1600, 1200], GIF = [960, 720];
 const TURN = { frames: 90, delay: 60 };   // about five and a half seconds per turn
@@ -12,7 +13,8 @@ const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^
 /**
  * send(name, blob) stores one picture; progress(text) says how far along it is.
  * cover is { direction, joints }: how the user has the model turned, or nothing for the standard view.
- * sendFilm(blob) takes the movie as runs of JPEGs, if a movie is wanted. words is { title, summary }.
+ * sendFilm(name, blob) takes the movies in runs, if they're wanted: "film", and "film-short" if that one is long. words is { title, summary }.
+ * Returns { filmErrors }, by name.
  */
 export async function shoot({ model, layout, bed, cover, words }, send, sendFilm, progress) {
   const stage = new Stage(document.createElement('canvas'), { studio: true }), pad = document.createElement('canvas');
@@ -88,8 +90,11 @@ export async function shoot({ model, layout, bed, cover, words }, send, sendFilm
     await pages(stage, set, send, progress);
     if (!sendFilm) return {};
     // The rest of the kit is still worth having if the movie can't be made.
-    try { await film(stage, set, words, sendFilm, progress); } catch (e) { console.error(e); return { filmError: e.message }; }
-    return {};
+    const filmErrors = {}, record = async (name, short) => {
+      try { return await film(stage, set, words, (run) => sendFilm(name, run), progress, short); } catch (e) { console.error(e); filmErrors[name] = e.message; return 0; }
+    };
+    if (await record('film', false) > SHORT) await record('film-short', true);
+    return { filmErrors };
   } finally {
     stage.renderer.dispose();
     stage.renderer.forceContextLoss();

@@ -107,12 +107,13 @@ Open **Build it**, then **Publish**, and choose **Make the publish kit**. Or tel
 | `images` | Renders from several sides, the parts pulled apart, and each print plate |
 | `orbit.gif` | The model turning around. Lids, hinges and sliders move as it turns |
 | `assembly.mp4` | A movie of how it goes together: title page, what you need, each step with a caption, then the finished model. 1080p, no sound. Needs FFmpeg |
+| `assembly-short.mp4` | The same in under 30 seconds, made when the full one is longer. MakerWorld refuses long videos |
 | `assembly.pdf` | The same steps with pictures, to print or upload where a site takes PDFs |
 | `files` | The slicer project, an STL for each part, and a STEP file |
 | `photos` | Empty, for your own photos of the finished print |
 | `checklist.txt` | What's still to do, and what each site asks for |
 
-The movie and PDF come from the design's assembly steps. If it has none, ask Copilot to write them. The movie is drawn and recorded on your graphics card, which usually takes 10 to 20 seconds. Untick it to skip it.
+The movie and PDF come from the design's assembly steps. If it has none, ask Copilot to write them. The movie is drawn and recorded on your graphics card, which usually takes 10 to 25 seconds. Untick it to skip it.
 
 You upload the kit yourself and pick the license on each site. If you edit any of its files, such as rearranging the plates in your slicer, updating the kit keeps your version and puts the new one beside it.
 

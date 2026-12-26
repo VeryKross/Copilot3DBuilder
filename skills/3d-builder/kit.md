@@ -66,7 +66,7 @@ Design(
 )
 ```
 
-Steps are played in the canvas and become the assembly movie and PDF, so write them for someone with the printed parts in front of them: a short title, then one or two sentences. List each part in the step where it's added to what's already there. Parts in the same step that touch come together first, then move into place as one. For a different direction, give the step a `come_from=(x, y, z)` offset. Steps without parts are fine for things like adding glue. `held` and `pushed` are points on faces; the nearest face is used.
+Steps are played in the canvas and become the assembly movie and PDF, so write them for someone with the printed parts in front of them: a short title, then one or two sentences. The short version of the movie shows only the titles, so each should make sense alone. List each part in the step where it's added to what's already there. Parts in the same step that touch come together first, then move into place as one. For a different direction, give the step a `come_from=(x, y, z)` offset. Steps without parts are fine for things like adding glue. `held` and `pushed` are points on faces; the nearest face is used.
 
 ## Imported files
 

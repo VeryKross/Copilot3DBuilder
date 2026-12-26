@@ -24,7 +24,7 @@ def build(p):
     return Design(parts=[Part("base", "Base", box(0, 0, 0, ${width}, 40, 5), notes="Prints flat."), Part("prop", "Prop", box(0, 50, 0, 60, 55, 30))],
                   steps=[Step("Slot the prop in", "It clicks.", ["prop"])], supplies=[Supply("Rubber feet", "4", "optional")])
 `;
-let app, close, asked;
+let app, close, asked, short = false;
 
 /** Listens like an open canvas, and answers a request for pictures. */
 async function openViewer(answer) {
@@ -44,7 +44,7 @@ const sends = (...names) => async (e) => {
   asked = e;
   for (const n of names) await post(`/api/renders/${e.job}/${n}`, 'picture');
   for (const n of PAGES) await post(`/api/renders/${e.job}/${n}`, JPEG);
-  if (e.film) for (let i = 0; i < 3; i++) await post(`/api/renders/${e.job}/film`, Buffer.concat(Array(10).fill(JPEG)));
+  if (e.film) for (const n of ['film', 'film', 'film', ...(short ? ['film-short'] : [])]) await post(`/api/renders/${e.job}/${n}`, Buffer.concat(Array(10).fill(JPEG)));
   await post(`/api/renders/${e.job}`, '{}');
 };
 
@@ -116,9 +116,16 @@ test('with FFmpeg the kit gets a movie, and without a working one it still gets 
   process.env.FFMPEG = ffmpeg;
   const state = await make({ viewer: 'test' });
   assert.ok(state.movie === 'yes' && state.made.files.includes('assembly.mp4') && read('checklist.txt').includes('assembly.mp4'));
+  assert.ok(!state.made.files.includes('assembly-short.mp4') && !/movie couldn't/.test(open(state)), 'no short one is needed when the movie is short already');
   assert.match(spawnSync(ffmpeg, ['-hide_banner', '-i', kit('assembly.mp4')], { encoding: 'utf8' }).stderr, /Duration: 00:00:01\.0[^]*h264.*yuv420p\(tv, bt709.*30 fps/);
   const part = await fetch(`${app.url}/published/stand/assembly.mp4`, { headers: { range: 'bytes=4-7' } });
   assert.deepEqual([part.status, await part.text()], [206, 'ftyp']);
+
+  short = true;
+  const both = await make({ viewer: 'test' });
+  assert.ok(both.made.files.includes('assembly.mp4') && both.made.files.includes('assembly-short.mp4') && read('checklist.txt').includes('assembly-short.mp4'));
+  assert.equal((await fetch(`${app.url}/published/stand/assembly-short.mp4`)).status, 200);
+  short = false;
 
   // Full-size frames, so FFmpeg is still busy when the canvas closes.
   const frames = spawnSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:r=30:d=2', '-f', 'image2pipe', '-c:v', 'mjpeg', '-'], { maxBuffer: 1e9 }).stdout;
@@ -130,7 +137,7 @@ test('with FFmpeg the kit gets a movie, and without a working one it still gets 
     setTimeout(close, 60);
   });
   const left = await make({ viewer: 'test' });
-  assert.ok(left.made.files.includes('assembly.mp4'), `closing the canvas once everything is sent is fine: ${open(left)}`);
+  assert.ok(left.made.files.includes('assembly.mp4') && !fs.existsSync(kit('assembly-short.mp4')), `closing the canvas once everything is sent is fine: ${open(left)}`);
   close = await openViewer(sends('01-cover.png', 'orbit.gif'));
 
   process.env.FFMPEG = process.execPath;   // something that isn't FFmpeg, so it fails as soon as it starts

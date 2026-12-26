@@ -68,3 +68,13 @@ export function moveParts(stage, step, out) {
   for (const a of step.arriving) a.part.node.matrix.makeTranslation(offset(a, step, out)).multiply(a.part.assembled);
   stage.model.updateMatrixWorld(true);
 }
+
+/** Some sites limit how long a video can be. MakerWorld refused a 77-second one in December 2026, and doesn't publish its limit. */
+export const SHORT = 29;
+/** Share out the short movie's time: more for steps with more to see. With very many steps, those where nothing moves are left out. */
+export function shorten(scenes, seconds) {
+  const moves = (s) => s.arriving.some((a) => a.from.length()), weight = (s) => (s.joins ? 1.5 : moves(s) ? 1 : 0.6);
+  const unit = (list) => Math.min(3.6, seconds / list.reduce((n, s) => n + weight(s), 0));
+  const kept = unit(scenes) < 2 && scenes.some(moves) ? scenes.filter(moves) : scenes;
+  return kept.map((s) => ({ ...s, text: '', number: scenes.indexOf(s) + 1, seconds: weight(s) * unit(kept) }));
+}

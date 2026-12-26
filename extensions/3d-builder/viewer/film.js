@@ -2,7 +2,7 @@
 import { between, breathe, corners, draw, fit, holding, place, resize, spread, toBlob } from './lens.js';
 import { needs } from './needs.js';
 import { THREE } from './stage.js';
-import { assembly, ease, moveParts, offset } from './steps.js';
+import { SHORT, assembly, ease, moveParts, offset, shorten } from './steps.js';
 
 const FILM = [1920, 1080], FPS = 30, PAGE = [1600, 1000];
 const FONT = '"Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif';
@@ -131,8 +131,9 @@ async function recorder(pad, send) {
     sending.catch(() => {});   // reported by the next await
   };
   const config = { codec: 'avc1.64002a', width: FILM[0], height: FILM[1], framerate: FPS, bitrate: 4e7, hardwareAcceleration: 'prefer-hardware', avc: { format: 'annexb' } };
-  const start = () => {
-    const e = new VideoEncoder({ output: (chunk) => { const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data); batch.push(data); size += data.length; }, error: (e) => { problem = e; } });
+  // The encoder starts out blotchy and settles at its second keyframe. So it gets the first frame for a second beforehand, and that part is dropped.
+  const start = (from = 0) => {
+    const e = new VideoEncoder({ output: (chunk) => { if (chunk.timestamp < from * 1e6 - 1) return; const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data); batch.push(data); size += data.length; }, error: (e) => { problem = e; } });
     e.configure(config);
     return e;
   };
@@ -144,7 +145,7 @@ async function recorder(pad, send) {
       encode(trial, 0);
       await trial.flush();
       trial.close();
-      if (batch.length && !problem) encoder = start();
+      if (batch.length && !problem) encoder = start(1);
     }
   } catch { /* not in this browser, or not on this PC */ }
   batch = [];
@@ -157,7 +158,8 @@ async function recorder(pad, send) {
   return {
     add: async (n) => {
       if (problem) throw problem;
-      encode(encoder, n);
+      if (!n) for (let i = 0; i < FPS; i++) encode(encoder, i);
+      encode(encoder, n + FPS);
       while (encoder.encodeQueueSize > 6 && !problem) await new Promise((resolve) => { encoder.addEventListener('dequeue', resolve, { once: true }); });
       if (size > 2e6) await pass();
     },
@@ -165,8 +167,11 @@ async function recorder(pad, send) {
   };
 }
 
-/** Draw the movie frame by frame. send(blob) takes runs of video, or of JPEGs, in order. */
-export async function film(stage, set, words, send, progress) {
+/**
+ * Draw the movie frame by frame. send(blob) takes runs of video, or of JPEGs, in order. Returns how many seconds it lasts.
+ * The short one fits in SHORT seconds: no parts list, only the steps' titles, and one closing shot.
+ */
+export async function film(stage, set, words, send, progress, short = false) {
   const { model, pose, rest, away, standard } = set, pad = document.createElement('canvas'), last = document.createElement('canvas');
   const g = pad.getContext('2d', { alpha: false });
   resize(stage, FILM);
@@ -176,10 +181,12 @@ export async function film(stage, set, words, send, progress) {
   const began = performance.now();
   for (let i = 0; i < 3; i++) draw(stage, FILM, pad).getImageData(0, 0, 1, 1);
   if (performance.now() - began > 450) resize(stage, FILM, 1);
-  const scenes = plan(stage, set), whole = () => { for (const p of stage.parts.values()) p.node.visible = true; pose(); };
-  const list = needs(model), doors = set.moving.slice(0, 4), EACH = 2.4;   // seconds for each lid or slider to open and close in the finale
-  const lengths = { title: 3.6, needs: Math.min(7, 3 + list.length * 0.5), low: 2.8, high: 2.6, hero: Math.max(6.2, 2.8 + EACH * doors.length) };
-  const total = Math.round((Object.values(lengths).reduce((a, b) => a + b) + scenes.reduce((n, s) => n + lasts(s), 0)) * FPS);
+  const all = (set.scenes ??= plan(stage, set)), whole = () => { for (const p of stage.parts.values()) p.node.visible = true; pose(); };
+  const list = needs(model), doors = set.moving.slice(0, short ? 1 : 4), EACH = 2.4;   // seconds for each lid or slider to open and close in the finale
+  const lengths = short ? { title: 2.2, hero: 5.2 } : { title: 3.6, needs: Math.min(7, 3 + list.length * 0.5), low: 2.8, high: 2.6, hero: Math.max(6.2, 2.8 + EACH * doors.length) };
+  const fixed = Object.values(lengths).reduce((a, b) => a + b);
+  const scenes = short ? shorten(all, SHORT - fixed) : all.map((s, i) => ({ ...s, number: i + 1, seconds: lasts(s) }));
+  const total = Math.round((fixed + scenes.reduce((n, s) => n + s.seconds, 0)) * FPS);
   const record = await recorder(pad, send);
   let made = 0;
 
@@ -191,7 +198,7 @@ export async function film(stage, set, words, send, progress) {
       paint(f / (count - 1), f / FPS);
       if (f < fade) { g.globalAlpha = 1 - ease((f + 1) / (fade + 1)); g.drawImage(last, 0, 0); g.globalAlpha = 1; }
       await record.add(made);
-      if (made++ % 15 === 0) progress(`Making the assembly movie (${Math.min(99, Math.round((made / total) * 100))}%)…`);
+      if (made++ % 15 === 0) progress(`Making the ${short ? 'short' : 'assembly'} movie (${Math.min(99, Math.round((made / total) * 100))}%)…`);
       await breathe();
     }
   };
@@ -222,7 +229,7 @@ export async function film(stage, set, words, send, progress) {
   stage.extras.add(stage.layParts(flat.plate));
   stage.model.visible = false;
   const laid = fit(stage, above.map((v) => ({ points: flat.points, direction: heading(v) })), [0.42, 0.06, 0.98, 0.94]);
-  await shot(lengths.needs, (t) => {
+  if (!short) await shot(lengths.needs, (t) => {
     place(stage, laid, heading({ turn: above[0].turn + (above[1].turn - above[0].turn) * t, lift: 0.95 }));
     draw(stage, FILM, pad);
     const leading = Math.min(92, 760 / list.length), top = Math.max(230, FILM[1] / 2 - (list.length * leading) / 2 + 30);
@@ -252,8 +259,8 @@ export async function film(stage, set, words, send, progress) {
   // ---------- steps ----------
   const free = 1 - (Math.max(...scenes.map((s) => captionHeight(g, s))) + 70) / FILM[1], region = [0.05, 0.05, 0.95, free];
   let from = null;
-  for (const [i, scene] of scenes.entries()) {
-    const seconds = lasts(scene), drift = Math.min(0.28, 0.035 * seconds);
+  for (const scene of scenes) {
+    const { seconds } = scene, drift = Math.min(0.28, 0.035 * seconds);
     let turn = scene.view.turn;
     if (from) turn += Math.round((from.turn - turn) / (Math.PI * 2)) * Math.PI * 2;   // the short way round
     const points = [1, 0.5, 0].flatMap((out) => { arrange(stage, scene, out); return corners(stage); });
@@ -261,7 +268,8 @@ export async function film(stage, set, words, send, progress) {
     arrange(stage, scene, 0);
     const landed = between(goal, fit(stage, [turn - drift, turn, turn + drift].map((t) => ({ points: corners(stage), direction: heading({ turn: t, lift: scene.view.lift }) })), region), 0.7);
     goal.floor = landed.floor = 0;
-    const moving = scene.joins ? 2.8 : 1.5, travel = 1.1, arrive = travel + Math.min(2.2, Math.max(0, seconds - moving - 3.5) * 0.35 + 0.5), was = from;
+    const moving = short ? seconds * 0.5 : scene.joins ? 2.8 : 1.5, travel = short ? seconds * 0.25 : 1.1, was = from;
+    const arrive = short ? travel : travel + Math.min(2.2, Math.max(0, seconds - moving - 3.5) * 0.35 + 0.5);
     let now;
     await shot(seconds, (t, s) => {
       const k = was ? ease(s / travel) : 1, here = turn + drift * (2 * t - 1), { lift } = scene.view;
@@ -269,10 +277,10 @@ export async function film(stage, set, words, send, progress) {
       now = { turn: was ? was.turn + (here - was.turn) * k : here, lift: was ? was.lift + (lift - was.lift) * k : lift, at: was ? between(was.at, aimed, k) : aimed };
       arrange(stage, scene, 1 - (s - arrive) / moving);
       // Swinging round a corner needs more room than either end does.
-      if (k < 1) now.at = between(now.at, holding(stage, now.at, corners(stage), heading(now)), ease(s / 0.5));
+      if (k < 1) now.at = between(now.at, holding(stage, now.at, corners(stage), heading(now)), ease(s / (short ? 0.25 : 0.5)));
       place(stage, now.at, heading(now));
       draw(stage, FILM, pad);
-      caption(g, scene, i + 1, scenes.length, was ? ease(s / 0.4) : 1);
+      caption(g, scene, scene.number, all.length, was ? ease(s / 0.4) : 1);
     }, was ? 0.25 : 0.45);
     from = now;
   }
@@ -292,8 +300,8 @@ export async function film(stage, set, words, send, progress) {
   };
   const low = { ...close, middle: close.middle.clone().add(new THREE.Vector3(0, 0, close.radius * 0.1)) };
   const closing = [-0.3, 0].map((turn) => ({ points: finished, direction: heading({ turn: standard.turn + turn, lift: 0.46 }) })), ending = fit(stage, closing, [0.06, 0.05, 0.94, 0.86]);
-  await shot(lengths.low, (t) => look(low, { turn: standard.turn + 0.95 - 0.5 * t, lift: 0.16 + 0.1 * t }, 0.86 - 0.08 * t), 0.7);
-  await shot(lengths.high, (t) => look(close, { turn: standard.turn + 2.6 + 0.45 * t, lift: 0.75 - 0.2 * t }, 0.74 + 0.08 * t));
+  if (!short) await shot(lengths.low, (t) => look(low, { turn: standard.turn + 0.95 - 0.5 * t, lift: 0.16 + 0.1 * t }, 0.86 - 0.08 * t), 0.7);
+  if (!short) await shot(lengths.high, (t) => look(close, { turn: standard.turn + 2.6 + 0.45 * t, lift: 0.75 - 0.2 * t }, 0.74 + 0.08 * t));
   await shot(lengths.hero, (t, s) => {
     // Lids and sliders each open and close once as the camera comes round.
     const turn = (s - 0.7) / EACH, i = doors[Math.floor(turn)];
@@ -311,11 +319,13 @@ export async function film(stage, set, words, send, progress) {
     g.globalAlpha = 1;
   });
   await record.finish();
+  lamp.off();
+  return made / FPS;
 }
 
-/** A dark stage, with a cool light from behind to pick out the edges. The main light stays white, so colors stay true. Returns what to call after each camera move. */
+/** A dark stage, with a cool light from behind to pick out the edges. The main light stays white, so colors stay true. Returns what to call after each camera move, with off() to undo it all. */
 function night(stage, model) {
-  const { scene } = stage, bright = (c) => { const { r, g, b } = new THREE.Color(c); return 0.21 * r + 0.72 * g + 0.07 * b; };
+  const { scene } = stage, was = { background: scene.background, environmentIntensity: scene.environmentIntensity, fog: scene.fog }, { material } = stage.ground, { intensity } = stage.sun, bright = (c) => { const { r, g, b } = new THREE.Color(c); return 0.21 * r + 0.72 * g + 0.07 * b; };
   // Black parts would vanish on a black stage, so give those a lighter one.
   const backdrop = new THREE.Color(model.parts.every((p) => bright(p.color) < 0.05) ? '#59616c' : NIGHT);
   scene.background = backdrop;
@@ -325,11 +335,19 @@ function night(stage, model) {
   stage.sun.intensity = 3.2;
   const rim = new THREE.DirectionalLight('#cfe0ff', 2.4);
   scene.add(rim, rim.target);
-  return ({ center, radius, back }, d) => {
+  const light = ({ center, radius, back }, d) => {
     Object.assign(scene.fog, { near: back + radius * 0.9, far: back + radius * 6 });
     rim.target.position.copy(center);
     rim.position.copy(center).add(new THREE.Vector3(-d.x - d.y * 0.7, -d.y + d.x * 0.7, 0.7).normalize().multiplyScalar(radius * 4));
   };
+  light.off = () => {
+    stage.ground.material.dispose();
+    stage.ground.material = material;
+    stage.sun.intensity = intensity;
+    Object.assign(scene, was);
+    scene.remove(rim, rim.target);
+  };
+  return light;
 }
 function vignette(g) {
   const [w, h] = FILM, shade = g.createRadialGradient(w / 2, h / 2, h * 0.45, w / 2, h / 2, w * 0.62);
@@ -345,7 +363,7 @@ function vignette(g) {
 export async function pages(stage, set, send, progress) {
   const { pose, rest, moving, away, standard } = set, pad = document.createElement('canvas'), { background } = stage.scene;
   const save = async (name) => send(`page-${name}.jpg`, await toBlob(pad, 'image/jpeg', 0.9));
-  const scenes = plan(stage, set);
+  const scenes = (set.scenes ??= plan(stage, set));
   stage.scene.background = new THREE.Color('#fff');
   resize(stage, PAGE);
   progress('Drawing the assembly steps…');

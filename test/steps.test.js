@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { assembly, offset } from '../extensions/3d-builder/viewer/steps.js';
+import { assembly, offset, shorten } from '../extensions/3d-builder/viewer/steps.js';
 
 /** parts: { id: [from corner, to corner, explode] } */
 function build(parts, steps) {
@@ -34,4 +34,17 @@ test('parts are only added once, and one with nowhere to come from is lowered in
   assert.deepEqual(plan.map((s) => s.arriving.map((a) => a.part.id)), [[], ['base'], ['lid']]);
   assert.deepEqual(plan.map((s) => s.shown && [...s.shown]), [null, ['base', 'spare'], ['base', 'lid', 'spare']]);
   assert.deepEqual([at(1, 'base', 1), at(2, 'lid', 1)], [[0, 0, 0], [0, 0, 100]]);
+});
+
+test('the short movie shares out its time, and only skips steps when there are too many to follow', () => {
+  const step = (title, moves, joins = false) => ({ title, text: 'Long words', joins, arriving: moves ? [{ from: new THREE.Vector3(0, 0, 50) }] : [] });
+  const sum = (list) => list.reduce((n, s) => n + s.seconds, 0);
+  const few = shorten([step('Print', false), step('Lid', true)], 21);
+  assert.ok(sum(few) < 8, 'a simple design isn\'t stretched to fill the time');
+  const seven = shorten([step('a', true), step('b', true), step('c', true, true), step('d', true), step('e', false), step('f', true, true), step('g', false)], 21);
+  assert.ok(seven.length === 7 && Math.abs(sum(seven) - 21) < 0.01 && seven[2].seconds > seven[0].seconds && seven[0].seconds > seven[4].seconds);
+  assert.ok(seven.every((s) => s.text === ''));
+  const many = shorten(Array.from({ length: 20 }, (_, i) => step(`s${i}`, i % 2 === 1)), 21);
+  assert.deepEqual([many.length, many[0].number, many[9].number], [10, 2, 20], 'numbers still match the PDF');
+  assert.ok(Math.abs(sum(many) - 21) < 0.01);
 });

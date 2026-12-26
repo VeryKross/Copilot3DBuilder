@@ -76,13 +76,13 @@ export async function sendPictures({ design, v, job, layout, bed, cover, words, 
     const res = await fetch(`/api/renders/${job}/${name}`, { method: 'POST', body: blob });
     if (!res.ok) throw new Error((await res.json()).error);
   };
-  let error, filmError;
+  let error, filmErrors;
   try {
     const model = await api('GET', `/designs/${design}/model${v ? `?v=${v}` : ''}`);
-    ({ filmError } = await shoot({ model, layout, bed, cover, words }, send, film && ((frames) => send('film', frames)), progress));
+    ({ filmErrors } = await shoot({ model, layout, bed, cover, words }, send, film && send, progress));
     progress('Finishing the files and text…');
   } catch (e) { console.error(e); error = e.message; }
-  await api('POST', `/renders/${job}`, { error, filmError });
+  await api('POST', `/renders/${job}`, { error, filmErrors });
 }
 
 // ---------- panel ----------
@@ -113,7 +113,7 @@ export function publishPanel(render) {
     made && [
       h('img', { class: 'orbit', src: link('orbit.gif'), alt: `${words.title}, turning around once` }),
       has('assembly.mp4') && h('video', { class: 'orbit', src: link('assembly.mp4'), controls: true, preload: 'metadata', 'aria-label': 'Assembly movie' }),
-      h('p', {}, `${count('images/')} pictures, a GIF, ${has('assembly.mp4') ? 'an assembly movie, ' : ''}${has('assembly.pdf') ? 'an assembly PDF, ' : ''}${count('files/')} print files, listing.txt and checklist.txt.`),
+      h('p', {}, `${count('images/')} pictures, a GIF, ${has('assembly.mp4') ? 'an assembly movie, ' : ''}${has('assembly-short.mp4') ? 'a version of it under 30 seconds, ' : ''}${has('assembly.pdf') ? 'an assembly PDF, ' : ''}${count('files/')} print files, listing.txt and checklist.txt.`),
       made.kept?.length > 0 && h('p', {}, `You had edited ${made.kept.join(' and ')}, so your version was kept. The new one is in ${made.kept.map((f) => f.replace(/(\.\w+)$/, '-new$1')).join(' and ')}.`),
       h('div', { class: 'stack' }, h('button', { onclick: () => api('POST', at('/publish/show'), {}).catch(oops) }, 'Open the folder')),
     ],
