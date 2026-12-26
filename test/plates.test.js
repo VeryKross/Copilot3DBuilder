@@ -102,3 +102,15 @@ test('Bambu Studio slices plates with turned parts and with a purge tower', bamb
   assert.equal(mixed.length, 1);
   assert.ok((await app.call('POST /api/designs/:id/slice', 'mixed', {})).chosen.changes > 0);
 });
+
+test('a warning from Bambu Studio comes back with the estimate', bambu, async () => {
+  const id = 'floating', dir = path.join(folder, id);
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'design.py'), `from kit import *
+PARAMS = []
+def build(p):
+    return Design(parts=[Part("hook", "Hook", fuse(box(0, 0, 0, 6, 6, 40), box(0, 5, 34, 6, 20, 40), box(0, 16, 20, 6, 20, 35)))])
+`);
+  const { chosen } = await app.call('POST /api/designs/:id/slice', id, {});
+  assert.match(chosen.plates[0].warning, /object Hook has floating/);   // by its name, not its file's
+});

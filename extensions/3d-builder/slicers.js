@@ -254,7 +254,8 @@ export class Slicer {
       if (!slice) return {};
       return { plates: await Promise.all(plates.map(async (plate, i) => {
         const gcode = await fsp.readFile(path.join(tmp, `plate_${i + 1}.gcode`), 'utf8').catch(() => { throw fail(`${this.name} finished without slicing ${plate.name}`); });
-        return { name: plate.name, ...readTotals(gcode, result.sliced_plates?.[i], spools) };
+        const sliced = result.sliced_plates?.[i];   // only Bambu Studio writes one
+        return { name: plate.name, ...readTotals(gcode, sliced, spools), warning: withNames(sliced?.warning_message, plate.parts) };
       })) };
     } finally {
       await fsp.rm(tmp, { recursive: true, force: true });
@@ -311,6 +312,14 @@ function run(exe, args, timeout) {
     p.on('error', reject);
     p.on('close', (code) => { clearTimeout(timer); resolve({ code, log }); });
   });
+}
+
+/** A slicer's warning with parts called what the user calls them, not by file name. Null if there is none. */
+function withNames(text, parts) {
+  let out = text?.trim() || null;
+  const files = parts.map((p) => [path.parse(p.stl).name, p.name]).sort(([a], [b]) => b.length - a.length);
+  for (const [file, name] of files) out = out?.replace(new RegExp(`${file.replace(/[^\w-]/g, '\\$&')}(_\\d+)?(?![\\w-])`, 'g'), () => name) ?? null;
+  return out;
 }
 
 /** The useful part of a slicer's error output. */

@@ -116,6 +116,7 @@ input[type=range] { accent-color: var(--accent); }
 .check b { font-weight: 500; }
 .check small { grid-column: 2; color: var(--muted); }
 .check span { font-weight: 700; }
+.caution { border: 1px solid var(--warn); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
 .todo span { color: var(--accent); } .pass span { color: var(--good); } .warn span { color: var(--warn); } .fail span, .fail b { color: var(--bad); }
 .comment { border-top: 1px solid var(--line); padding: 8px 0; display: grid; gap: 4px; }
 .comment.done > div:first-child { color: var(--muted); text-decoration: line-through; }

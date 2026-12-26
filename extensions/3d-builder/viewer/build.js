@@ -147,6 +147,8 @@ function estimatePanel(e) {
   const byColor = e.byColor ? e.chosen : e.other, together = e.byColor ? e.other : e.chosen;
   const saved = byColor && together && { g: together.grams - byColor.grams, s: together.seconds - byColor.seconds };
   return h('div', {},
+    e.chosen.plates.filter((p) => p.warning).map((p) => h('div', { class: 'check warn caution', role: 'alert' }, h('span', { 'aria-hidden': 'true' }, '!'),
+      h('b', {}, `${e.slicer} has a warning${e.chosen.plates.length > 1 ? ` about ${p.name}` : ''}`), h('small', {}, p.warning))),
     h('table', {}, b && h('tr', {}, h('td', {}), names.map((n) => h('th', { scope: 'col' }, n))),
       rows.map(([label, i]) => h('tr', {}, h('th', { scope: 'row' }, label), h('td', {}, a[i]), b && h('td', {}, b[i])))),
     saved && saved.g > 0.5 && h('p', {}, `One plate per color saves ${num(saved.g, 0)} g of filament${saved.s > 60 ? ` and ${time(saved.s)}` : ''}.`),

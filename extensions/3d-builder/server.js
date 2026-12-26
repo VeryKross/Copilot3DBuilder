@@ -11,7 +11,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { findTools, settingsFile } from './tools.js';
 import { PLAIN, Slicer } from './slicers.js';
 import { startMovie } from './movie.js';
-import { AI_NOTE, SITES, added, checklist, cleanWords, listing, summaryOf, todo } from './publish.js';
+import { AI_NOTE, SITES, added, checklist, cleanWords, listing, summaryOf, supportsLine, todo } from './publish.js';
 import { needs } from './viewer/needs.js';
 
 const ROOT = import.meta.dirname;
@@ -365,7 +365,7 @@ export async function startServer({ designs, port = 0 }) {
       const jobs = await Promise.allSettled([   // let them all finish, so none is still writing when the folder is cleared away
         render({ id, v, cover, layout: out.layout, bed: printer.bed.slice(0, 2), words: { title, summary }, film: movie && !!ffmpeg && design.steps.length > 0 }, { images, extras, ffmpeg, notes }, viewer),
         toProject(id, { v }, { slice: true, byColor: split, saveIn: files }).catch((e) => { if (!e.status) throw e; notes.push(e.message); return null; }),
-        checker.call('check', { ...src, bed: printer.bed, avoid: printer.avoid || [] }),
+        checker.call('check', { ...src, bed: printer.bed, avoid: printer.avoid || [] }, 300_000),
       ]);
       const failed = jobs.find((j) => j.status === 'rejected');
       if (failed) throw failed.reason;
@@ -374,7 +374,8 @@ export async function startServer({ designs, port = 0 }) {
       if (design.steps.length) await makeGuide(design, { title, summary }, extras).catch((e) => notes.push(`The assembly PDF couldn't be made: ${e.message}`));
       const hang = checks.find((c) => c.title === 'Prints without supports');
       const print = project && { slicer: project.using.name, printer: project.printer.name, nozzle: project.printer.nozzle, process: project.printer.process.split(' @')[0], plates: project.plates };
-      const supports = hang && (hang.level === 'pass' ? 'none needed' : `turn them on for ${hang.detail.split('; ').map((d) => d.split(' has ')[0]).join(', ')}`);
+      const supports = supportsLine(hang, project?.plates, design.parts);
+      for (const p of project?.plates || []) if (p.warning) notes.push(`${project.using.name} has a warning about ${p.name}: ${p.warning}`);
 
       const before = (await recordOf(id)).made?.files || {}, now = {}, kept = [], kit = { before, files: now, kept };
       for (const name of Object.keys(before)) if (await isOurs(id, name, before)) await fsp.rm(path.join(kitDir(id), name), { force: true });
@@ -509,7 +510,7 @@ export async function startServer({ designs, port = 0 }) {
     }),
     'POST /api/designs/:id/check': async (id, body) => {
       const { bed, avoid = [] } = await printerFor(id, await slicer());
-      return checker.call('check', { ...(await source(id, body.v)), bed, avoid });
+      return checker.call('check', { ...(await source(id, body.v)), bed, avoid }, 300_000);
     },
     'POST /api/designs/:id/stress': async (id, body) => solver.call('stress', {
       ...(await source(id, body.v)), part: body.part, held: body.held, pushed: body.pushed, kg: Number(body.kg), direction: body.direction || [0, 0, -1] }, 900_000),

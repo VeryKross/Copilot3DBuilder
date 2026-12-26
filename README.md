@@ -40,7 +40,7 @@ It runs on your own PC inside the GitHub Copilot app. Models are built with Free
 - **Print:** choose from the printers and filaments in your own Bambu Studio or OrcaSlicer. Multicolor designs get **one plate per color** by default, so the printer never stops to swap filament. For the example box on a Bambu Lab P1P that means 1 h 36 min and 56 g, instead of 4 h 11 min and 99 g on a single plate. Have a multi-tool printer? Choose **All together**.
 - **Assemble:** follow animated assembly steps.
 - **Publish:** make a folder with listing text, pictures, a turning GIF, print files, and assembly instructions as a movie and a PDF, [ready to upload](#share-your-model) to MakerWorld, Printables, Thangs and others.
-- **Automatic checks:** gaps, overlaps, printer fit, thin walls, overhangs and hinge movement.
+- **Automatic checks:** gaps, overlaps, printer fit, thin walls, hinge movement, and anything that can't print without supports, such as overhangs or spots that would start in mid-air.
 
 ## What you need
 

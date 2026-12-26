@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { cleanWords, listing, summaryOf } from '../extensions/3d-builder/publish.js';
+import { cleanWords, listing, summaryOf, supportsLine } from '../extensions/3d-builder/publish.js';
 import { startMovie } from '../extensions/3d-builder/movie.js';
 import { startServer } from '../extensions/3d-builder/server.js';
 import { findTools } from '../extensions/3d-builder/tools.js';
@@ -158,6 +158,16 @@ test('a movie can also be made from video the graphics card recorded, in full-ra
   assert.equal(await movie.finish(), null);
   assert.match(spawnSync(ffmpeg, ['-hide_banner', '-i', file], { encoding: 'utf8' }).stderr, /Duration: 00:00:01\.0[^]*yuv420p\(tv, bt709.*30 fps/);
   assert.equal(await startMovie(ffmpeg, file).finish(), 'No frames arrived');
+});
+
+test('a listing only says no supports are needed when the check and the slicer both agree', () => {
+  const parts = [{ name: 'Cat' }, { name: 'Base' }], fine = { level: 'pass', detail: '' }, plate = (warning) => ({ name: 'Cat, Base', warning });
+  const floating = plate('It seems object Cat has floating regions. Please re-orient the object or enable support generation.');
+  assert.equal(supportsLine(fine, [plate(null)], parts), 'none needed');
+  assert.equal(supportsLine(fine, [floating], parts), 'turn them on for Cat');
+  assert.equal(supportsLine({ level: 'warn', detail: 'Base has about 90 mm² of steep overhang; Cat has 1 place where printing starts in mid-air, at (1, 2, 3)' }, [floating], parts), 'turn them on for Base, Cat');
+  assert.equal(supportsLine(fine, [plate('Some regions need support')], parts), 'turn them on for Cat, Base', 'names the plate if it can\'t tell which part');
+  assert.equal(supportsLine(fine, [plate('The bed temperature is high')], parts), 'none needed');
 });
 
 test('the listing gives the slicer\'s numbers, and words are kept within what sites take', () => {

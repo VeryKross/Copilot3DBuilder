@@ -81,6 +81,45 @@ def build(p):
   assert.ok(found['Wide slot'] > 300 && found['Wide slot'] < 480);   // its corners can be bridged
 });
 
+test('finds where printing would start in mid-air, and long level arms, but not ordinary holes and braces', cad, async () => {
+  await make('midair', `from kit import *
+PARAMS = []
+def bar(x, points):
+    s = prism_x(points, 1, 3)
+    s.translate(V(x, 0, 0))
+    return s
+def build(p):
+    post = lambda x: box(x, 0, 0, x + 6, 6, 40)
+    return Design(parts=[
+        Part("hook", "Hook", fuse(post(0), box(0, 5, 34, 6, 20, 40), box(0, 16, 20, 6, 20, 35))),
+        Part("arm", "Arm", fuse(post(40), bar(40, [(5, 20), (25, 23.5), (25, 25.5), (5, 22)]))),
+        Part("brace", "Brace", fuse(post(80), bar(80, [(5, 9), (26, 30), (26, 34), (5, 34)]))),
+        Part("hole", "Hole", cut(box(120, 0, 0, 150, 20, 20), cyl((119, 10, 10), (1, 0, 0), 3, 40)))])
+`);
+  const checks = await app.call('POST /api/designs/:id/check', 'midair', {});
+  const { level, detail } = checks.find((c) => c.title === 'Prints without supports');
+  assert.equal(level, 'warn');
+  assert.match(detail, /Hook has 1 place where printing starts in mid-air, at \(\d+, \d+, 20\)/);
+  assert.match(detail, /Arm has 1 long, nearly level arm, at/);
+  assert.ok(!/Brace|Hole/.test(detail), detail);
+});
+
+test('a wide overhang counts even in small facets, as on an STL, but a narrow strip just past 45 degrees doesn\'t', cad, async () => {
+  await make('facets', `import math
+import Part as P
+from kit import *
+PARAMS = []
+def ring(x, r, z):
+    return P.makePolygon([V(x + r * math.cos(math.pi * i / 4), r * math.sin(math.pi * i / 4), z) for i in range(9)])
+def build(p):
+    flare = fuse(P.makeLoft([ring(0, 5, 0), ring(0, 5, 20)], True, True), P.makeLoft([ring(0, 5, 20), ring(0, 10, 22.5)], True, True))
+    return Design(parts=[Part("flare", "Flare", flare),
+                         Part("skirt", "Skirt", prism_x([(0, 0), (10, 0), (10, 2), (12.6, 4.2), (12.6, 20), (0, 20)], 40, 100))])
+`);
+  const { detail } = (await app.call('POST /api/designs/:id/check', 'facets', {})).find((c) => c.title === 'Prints without supports');
+  assert.match(detail, /^Flare has about 2\d\d mm² of steep overhang$/);   // eight facets of 30 mm² each
+});
+
 test('parts that differ in color get their own plates unless the user puts them together', cad, async () => {
   const ids = async (id) => (await app.call('POST /api/designs/:id/layout', id, {})).layout.map((p) => p.map((i) => i.id).sort());
   assert.deepEqual(await ids('hinged-box'), [['base'], ['lid'], ['pin']]);

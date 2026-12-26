@@ -22,9 +22,12 @@ DENSITY = {"PLA": 1.24, "PETG": 1.27, "ABS": 1.04, "ASA": 1.07, "TPU": 1.21}
 LINEAR, ANGULAR = 0.05, 0.2
 MIN_WALL = 0.8
 OVERHANG_DEG = 45
-MIN_OVERHANG = 40      # mm²; smaller patches droop harmlessly
+MIN_OVERHANG = 40      # mm² of a patch that hangs free; less than this droops harmlessly
 BRIDGE_RADIUS = 4      # horizontal holes up to this radius print fine unsupported
 MAX_BRIDGE = 10        # flat ceilings no wider than this between two walls do too
+MIN_START = 0.05       # mm; lower starts than this vanish into one layer
+LEVEL_DEG = 30         # undersides closer to level than this can't be printed as a slope
+MAX_ARM = 8            # mm; longer level arms droop before they reach anything
 PLATE_GAP = 6
 PLATE_MARGIN = 8
 ZONE_GAP = 2            # space left around areas the printer can't print on
@@ -273,7 +276,7 @@ def run_checks(design, bed, avoid):
         vol = overlap(a.shape, b.shape)
         if vol > 0.01:
             hits.append(f"{a.name} and {b.name} overlap by {vol:.2f} mm³")
-        elif len(design.parts) <= 12:
+        elif len(design.parts) <= 12 and max(len(a.shape.Faces), len(b.shape.Faces)) <= MANY_FACES:   # too slow on dense meshes
             gaps.append((a.shape.distToShape(b.shape)[0], a.name, b.name))
     closest = "; ".join(f"{a} to {b}: {g:.2f} mm gap" for g, a, b in sorted(gaps)[:4])
     add("fail" if hits else "pass", "Parts don't overlap", "; ".join(hits) or closest)
@@ -293,12 +296,13 @@ def run_checks(design, bed, avoid):
     thin, hang = [], []
     for part in printed:
         shape = print_placement(part)[2]
-        t = thinnest_wall(mesh_triangles(shape))
+        tris = mesh_triangles(shape)
+        t = thinnest_wall(tris)
         if t is not None and t < MIN_WALL - 1e-3:
             thin.append(f"{part.name} is {t:.2f} mm at its thinnest")
-        area = overhang_area(shape)
-        if area > MIN_OVERHANG:
-            hang.append(f"{part.name} has about {area:.0f} mm² of steep overhang")
+        found = unsupported(part, shape, tris)
+        if found:
+            hang.append(f"{part.name} has {', and '.join(found)}")
     if not printed:
         return out
     add("warn" if thin else "pass", f"Walls at least {MIN_WALL} mm", "; ".join(thin))
@@ -374,9 +378,27 @@ def thinnest_wall(tris, rays=1500):
     return None if math.isinf(best) else best
 
 
-def overhang_area(shape):
-    total = 0.0
-    solid, walls = None, {}
+def unsupported(part, shape, tris):
+    """What about a part, turned the way it prints, needs supports. Positions are where it sits in the design."""
+    back = print_placement(part)[0].inverse()
+
+    def where(points):
+        return " ".join("({:.0f}, {:.0f}, {:.0f})".format(*back.multVec(V(*p))) for p in points[:3])
+    starts, arms, area = mid_air_starts(tris), level_arms(tris), overhang_area(shape, tris)
+    found = []
+    if starts:
+        found.append(f"{len(starts)} place{'s' if len(starts) > 1 else ''} where printing starts in mid-air, at {where(starts)}")
+    if arms:
+        found.append(f"{len(arms)} long, nearly level arm{'s' if len(arms) > 1 else ''}, at {where([p for _, p in arms])}")
+    if area:
+        found.append(f"about {area:.0f} mm² of steep overhang")
+    return found
+
+
+def overhang_area(shape, solid):
+    """Steep underside in mm², leaving out patches that hardly matter. solid is the shape's mesh."""
+    found, sizes, slopes = [], [], []
+    walls = {}
     for face in shape.Faces:
         if type(face.Surface).__name__ == "Cylinder" and face.Surface.Radius <= BRIDGE_RADIUS \
                 and is_hole(face):
@@ -388,16 +410,113 @@ def overhang_area(shape):
         steep = n[:, 2] < -math.sin(math.radians(OVERHANG_DEG)) - 0.02
         on_bed = t[:, :, 2].max(axis=1) < 0.05
         hanging = steep & ~on_bed
-        if hanging.any() and (n[hanging][:, 2] < -0.999).all():     # a flat ceiling, which may be a bridge
-            solid = mesh_triangles(shape) if solid is None else solid
+        if not hanging.any():
+            continue
+        if (n[hanging][:, 2] < -0.999).all():     # a flat ceiling, which may be a bridge
             h = round(float(t[hanging][:, :, 2].mean()) - 0.15, 3)   # just below it
             if h not in walls:
                 walls[h] = outline_at(solid, h)
             spots, each = sample(t[hanging])
-            total += float(each[~bridged(spots, walls[h])].sum())
-        else:
-            total += float(area[hanging].sum())
-    return total
+            area = area * float(each[~bridged(spots, walls[h])].sum() / each.sum())
+        found.append(t[hanging])
+        sizes.append(area[hanging])
+        slopes.append(-n[hanging][:, 2])
+    if not found:
+        return 0.0
+    size, slope = np.concatenate(sizes), np.concatenate(slopes)
+    # The layers below hold up a 45 degree slope, so only what reaches out past one hangs free.
+    free = size * (slope - np.sqrt(np.clip(1 - slope ** 2, 0, None)))
+    level = size * (slope > math.cos(math.radians(LEVEL_DEG)))
+    # A patch can run over many faces, as on an STL.
+    return sum(float(size[p].sum()) for p in patches(np.concatenate(found)) if max(free[p].sum(), level[p].sum()) > MIN_OVERHANG)
+
+
+def patches(tris):
+    """Which triangles join up, as a list of index arrays."""
+    pts, at = np.unique(tris.reshape(-1, 3).round(4), axis=0, return_inverse=True)
+    f = at.reshape(-1, 3)
+    find, join = groups(len(pts))
+    for a, b, c in f.tolist():
+        join(a, b)
+        join(b, c)
+    out = {}
+    for i, a in enumerate(f[:, 0].tolist()):
+        out.setdefault(find(a), []).append(i)
+    return [np.array(p) for p in out.values()]
+
+
+def welded(tris):
+    """Triangles as shared points and indices, without any that have collapsed."""
+    pts, at = np.unique(tris.reshape(-1, 3).round(4), axis=0, return_inverse=True)
+    f = at.reshape(-1, 3)
+    return pts, f[(f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 2] != f[:, 0])]
+
+
+def groups(n):
+    """Union-find over n items: find(a), and join(a, b) which makes b's group take in a's."""
+    parent = list(range(n))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    def join(a, b):
+        parent[find(a)] = find(b)
+    return find, join
+
+
+def mid_air_starts(tris):
+    """Places where printing would begin with nothing underneath, as [(x, y, z)].
+
+    Fills the shape from the bed up. Every low point starts a new pool; one that begins above
+    the bed with solid above it has nothing to rest on until it meets another pool.
+    """
+    pts, f = welded(tris)
+    t, z = pts[f], pts[:, 2]
+    facing = np.zeros(len(pts))
+    for i in range(3):
+        np.add.at(facing, f[:, i], np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])[:, 2])
+    rank = np.empty(len(pts), int)
+    rank[np.argsort(z, kind="stable")] = np.arange(len(pts))
+    edges = np.unique(np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), axis=1), axis=0)
+    upper = np.where(rank[edges[:, 0]] > rank[edges[:, 1]], edges[:, 0], edges[:, 1])
+    lower = edges.sum(axis=1) - upper
+    order = np.argsort(rank[upper], kind="stable")
+    find, join = groups(len(pts))
+    out = []
+    for hi, lo in zip(upper[order].tolist(), lower[order].tolist()):
+        a, b = find(hi), find(lo)
+        if a == b:
+            continue
+        if rank[a] < rank[b]:
+            a, b = b, a                                    # a is the pool that started higher
+        if z[hi] - z[a] > MIN_START and z[a] - z.min() > MIN_START and facing[a] < 0:
+            out.append(tuple(pts[a].round(1).tolist()))
+        join(a, b)
+    return out
+
+
+def level_arms(tris):
+    """Long, nearly level undersides that climb from one end to the other, as [(length, (x, y, z))].
+
+    Flat ceilings and the tops of round holes don't climb along their length, so they're left to
+    overhang_area, which knows about bridges.
+    """
+    tris, n, _ = normals_of(tris)
+    level = (n[:, 2] < -math.cos(math.radians(LEVEL_DEG))) & (tris[:, :, 2].max(axis=1) - tris[:, :, 2].min() > MIN_START)
+    tris, out = tris[level], []
+    for patch in patches(tris):
+        p = np.unique(tris[patch].reshape(-1, 3).round(4), axis=0)
+        flat = p[:, :2] - p[:, :2].mean(axis=0)
+        along = flat @ np.linalg.eigh(flat.T @ flat)[1][:, 1]
+        length = float(np.ptp(along))
+        near, far = along < along.min() + length / 4, along > along.max() - length / 4
+        climb = abs(float(p[near, 2].mean() - p[far, 2].mean()))
+        if length >= MAX_ARM and climb > length * 0.05:
+            out.append((round(length, 1), tuple(p.mean(axis=0).round(1).tolist())))
+    return sorted(out, reverse=True)
 
 
 def outline_at(tris, h):

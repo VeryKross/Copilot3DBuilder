@@ -82,6 +82,19 @@ function printLines({ words, print, supports, parts }) {
   return [...out, ...lines(words.tips).map((l) => `- ${l}`)];
 }
 
+/**
+ * The listing's line about supports. It only says none are needed when neither the overhang check nor the slicer objects:
+ * each catches things the other misses. hang is that check's result, and plates come from the slicer, if there is one.
+ */
+export function supportsLine(hang, plates = [], parts = []) {
+  const doubted = plates.filter((p) => /float|support/i.test(p.warning || ''));
+  const names = [
+    ...(hang && hang.level !== 'pass' ? hang.detail.split('; ').map((d) => d.split(' has ')[0]) : []),
+    ...doubted.flatMap((p) => { const named = parts.filter((q) => p.warning.includes(`object ${q.name} `)).map((q) => q.name); return named.length ? named : [p.name]; }),
+  ];
+  return names.length ? `turn them on for ${[...new Set(names)].join(', ')}` : hang && 'none needed';
+}
+
 /** The parts of the listing that come from the design and the slicer, as [name, text]. */
 function facts(kit) {
   const { parts, supplies, steps } = kit;

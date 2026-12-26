@@ -32,7 +32,7 @@
         },
         {
           "name": "check_design",
-          "description": "Build a design and check it: watertight parts, printer fit, overlaps, joint movement, thin walls, overhangs.",
+          "description": "Build a design and check it: watertight parts, printer fit, overlaps, joint movement, thin walls, and what can't print without supports: overhangs, long level arms, and places where printing would start in mid-air, with positions in the design.",
           "inputSchema": { "type": "object", "properties": { "design": { "type": "string" } }, "required": ["design"] }
         },
         {
@@ -68,7 +68,7 @@
         },
         {
           "name": "estimate_print",
-          "description": "Slice with Bambu Studio or OrcaSlicer and compare one plate per color with everything on one plate.",
+          "description": "Slice with Bambu Studio or OrcaSlicer and compare one plate per color with everything on one plate. A plate's `warning` is what the slicer says is wrong with it, such as floating regions. OrcaSlicer never gives one, so there null doesn't mean it's fine.",
           "inputSchema": { "type": "object", "properties": { "design": { "type": "string" } }, "required": ["design"] }
         },
         {

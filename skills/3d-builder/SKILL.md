@@ -21,7 +21,8 @@ Read `kit.md` in this skill's folder before writing or changing a `design.py`. I
 3. **Check it** with `check_design`. Fix every `fail`. Fix each `warn` or tell the user why it's acceptable.
 4. **Look at it.** Call `look` from at least `iso`, `back` and one `section`, and view the pictures. If parts move, look with joints part-way. Checks can't tell you that something is ugly, on the wrong side or missing.
 5. **Test it** with `stress_test` if anything carries weight.
-6. **Save it** with `save_version`, then tell the user what you made, the sizes you chose and what to try.
+6. **Slice it.** If a slicer is installed, run `estimate_print` and read each plate's `warning`. Never say a design prints without supports while the check or the slicer disagrees: each catches things the other misses. OrcaSlicer gives no warnings, so there the check is all you have.
+7. **Save it** with `save_version`, then tell the user what you made, the sizes you chose and what to try.
 
 Don't call a design finished until the checks pass and you have looked at it.
 
@@ -41,7 +42,7 @@ If a note is ambiguous, make the likely change and say how you read it.
 
 - **Fit:** leave 0.2 to 0.3 mm between parts that move or slot together, 0.1 mm for a press fit. Holes print slightly small. Make the clearance a named size so it can be tuned.
 - **Walls:** 1.2 mm at least, 2 to 3 mm for anything handled. Multiples of 0.4 mm suit a standard nozzle.
-- **Supports:** set `print_rot` so overhangs stay within 45 degrees. Brace anything that sticks out with a 45-degree web. Flat ceilings up to 10 mm across are fine if walls hold them up on two opposite sides, as in a slot. Chamfer edges on the bed and fillet inside corners that carry load.
+- **Supports:** set `print_rot` so overhangs stay within 45 degrees. Brace anything that sticks out with a 45-degree web. Flat ceilings up to 10 mm across are fine if walls hold them up on two opposite sides, as in a slot. Every wire, loop and hook needs something under its lowest point. Keep thin arms at least 30 degrees from level, and close openings with a point or an arch rather than a flat top or bottom. Chamfer edges on the bed and fillet inside corners that carry load.
 - **Strength:** layers pull apart easily. Turn parts so the load runs along the layers.
 - **Color:** the canvas prints one plate per color by default, which avoids filament swaps. So make differently colored areas separate parts where that's practical, rather than one part in several colors.
 - **Size:** split anything larger than the printer bed, with pins or tabs to line the pieces up.
