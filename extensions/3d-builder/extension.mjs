@@ -95,7 +95,10 @@ await joinSession({ canvases: { definitions: [createCanvas({
     const folder = folderFor(ctx.input, ctx.workingDirectory);
     const app = await serverFor(folder);
     open.set(ctx.instanceId, folder);
-    return { title: '3D Builder', url: `${app.url}/${ctx.input?.design ? `#${encodeURIComponent(ctx.input.design)}` : ''}` };
+    const { design } = ctx.input || {};
+    // A page that's already open doesn't reload for a new address, so tell it too.
+    if (design) app.call('GET /api/designs/:id', design).then(() => app.emit({ type: 'show', id: design }), () => {});
+    return { title: '3D Builder', url: `${app.url}/${design ? `#${encodeURIComponent(design)}` : ''}` };
   },
   onClose: async (ctx) => {
     const folder = open.get(ctx.instanceId);

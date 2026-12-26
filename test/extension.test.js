@@ -56,7 +56,48 @@ test('Copilot can create, check, test, save and export a design', cad, async () 
   for (const f of await act('export_files', { design: id, formats: ['3mf', 'step'] })) assert.ok(fs.statSync(f).size > 1000);
 });
 
+/** Listens like a canvas page. answer(event) gives what it sends back for a picture; nothing means it never answers. */
+async function openPage(url, answer) {
+  const stop = new AbortController(), seen = [];
+  const { body } = await fetch(new URL('/api/events?viewer=test', url), { signal: stop.signal });
+  (async () => {
+    for await (const chunk of body.pipeThrough(new TextDecoderStream())) for (const line of chunk.split('\n').filter((l) => l.startsWith('data: '))) {
+      const e = JSON.parse(line.slice(6)), reply = e.type === 'picture' && answer(e);
+      seen.push(e);
+      if (reply) fetch(new URL(`/api/pictures/${e.shot}`, url), { method: 'POST', body: JSON.stringify(reply) });
+    }
+  })().catch(() => {});
+  return { seen, close: () => stop.abort() };
+}
+const draws = (e) => ({ image: `data:image/png;base64,${Buffer.from(JSON.stringify(e.options)).toString('base64')}` });
+
+test('look waits for a canvas that is still opening, and answers every call made at once', cad, async () => {
+  const { url } = await canvas.open(ctx({ design: 'my-hooks' }));
+  const calls = [{ view: 'iso' }, { view: 'right' }, { view: 'right', section: 'x' }, { view: 'iso', explode: 0.5 }].map((options) => act('look', { design: 'my-hooks', ...options }));
+  await new Promise((r) => setTimeout(r, 400));
+  const page = await openPage(url, draws);
+  const files = (await Promise.all(calls)).map((r) => r.file);
+  assert.deepEqual(files.map((f) => path.basename(f)), ['iso.png', 'right.png', 'right-section-x.png', 'iso-explode-0-5.png']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(files[2], 'utf8')), { view: 'right', section: 'x' }, 'each file holds its own picture');
+  await canvas.open(ctx({ design: 'my-hooks' }));
+  await new Promise((r) => setTimeout(r, 200));
+  assert.ok(page.seen.some((e) => e.type === 'show' && e.id === 'my-hooks'), 'reopening tells a page that is already there');
+  page.close();
+});
+
+test('look says what went wrong, and starts over when the canvas is reopened', cad, async () => {
+  const { url } = await canvas.open(ctx({}));
+  const broken = await openPage(url, () => ({ error: 'No graphics' }));
+  await assert.rejects(act('look', { design: 'my-hooks' }), /couldn't be drawn. No graphics/);
+  broken.close();
+  const leaving = await openPage(url, () => { setTimeout(() => leaving.close(), 50); });
+  const looking = act('look', { design: 'my-hooks', view: 'back' });
+  while (!leaving.seen.some((e) => e.type === 'picture')) await new Promise((r) => setTimeout(r, 20));
+  const next = await openPage(url, draws);
+  assert.match((await looking).file, /back\.png$/);
+  next.close();
+});
+
 test('errors reach Copilot in plain words', cad, async () => {
   await assert.rejects(act('check_design', { design: 'nope' }), /no design called "nope"/);
-  await assert.rejects(act('look', { design: 'my-hooks' }), /Open the 3D Builder canvas first/);
 });

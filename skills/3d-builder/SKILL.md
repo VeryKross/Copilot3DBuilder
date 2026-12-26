@@ -19,7 +19,7 @@ Read `kit.md` in this skill's folder before writing or changing a `design.py`. I
 1. **Settle what matters.** You need its purpose and the sizes it must fit. Everything here is for 3D printing, so if they want it made another way, say this isn't the tool for that. Ask only about what would change the design, all at once. Otherwise pick sensible values and say what you picked.
 2. **Create it** with `create_design`, starting from an example when one is close, then edit the returned file. The canvas reloads by itself.
 3. **Check it** with `check_design`. Fix every `fail`. Fix each `warn` or tell the user why it's acceptable.
-4. **Look at it.** Call `look` from at least `iso`, `back` and one `section`, and view the pictures. If parts move, look with joints part-way. Checks can't tell you that something is ugly, on the wrong side or missing.
+4. **Look at it.** Call `look` from at least `iso`, `back` and one `section`, and view the pictures. You can ask for them all at once. If parts move, look with joints part-way. Checks can't tell you that something is ugly, on the wrong side or missing.
 5. **Test it** with `stress_test` if anything carries weight.
 6. **Slice it.** If a slicer is installed, run `estimate_print` and read each plate's `warning`. Never say a design prints without supports while the check or the slicer disagrees: each catches things the other misses. OrcaSlicer gives no warnings, so there the check is all you have.
 7. **Save it** with `save_version`, then tell the user what you made, the sizes you chose and what to try.

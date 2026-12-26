@@ -37,7 +37,7 @@
         },
         {
           "name": "look",
-          "description": "Save a picture of a design from the open canvas and return its path, so you can view it. Look from several angles before saying a design is done.",
+          "description": "Save a picture of a design as it is now and return its path, so you can view it. Doesn't change what the user sees. Needs the canvas open, and waits for one that's still opening. A detailed design can take a minute the first time. Look from several angles before saying a design is done.",
           "inputSchema": {
             "type": "object",
             "properties": {

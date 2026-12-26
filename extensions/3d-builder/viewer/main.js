@@ -3,6 +3,7 @@ import { Playground } from './playground.js';
 import { clickEdit, closeEdit, editOptions, editsPanel, setEditHandler } from './edit.js';
 import { clickStress, enterStress, leaveStress, resetStress, stressOptions, stressPanel } from './stress.js';
 import { buildBox, buildPanel, enterBuild, forgetBuild, leaveBuild } from './build.js';
+import { look } from './look.js';
 import { kitChanged, sendPictures } from './publish.js';
 // ---------- loading ----------
 
@@ -642,25 +643,14 @@ zone.addEventListener('drop', (e) => { e.preventDefault(); delete zone.dataset.d
 
 // ---------- pictures for Copilot ----------
 
-/** Take a picture from a set angle, then put the view back as it was. */
-async function picture({ id, shot, options: o }) {
-  if (id !== app.id) await open(id);
-  if (app.tab !== 'design') await enterTab('design');
-  const { camera, controls } = stage, was = { pos: camera.position.clone(), at: controls.target.clone(), explode: stage.explode, joints: { ...stage.joints }, section: stage.section };
-  stage.explode = o.explode ?? 0;
-  app.model.joints.forEach((j, i) => { if (i in stage.joints && Number.isFinite(o.joints?.[j.name])) stage.joints[i] = Math.min(Math.max(o.joints[j.name], j.min), j.max); });
-  stage.pose();
-  stage.setSection(o.section ? { axis: o.section, t: 0.5, flip: false } : null);
-  stage.view(o.view || 'iso');
-  const image = stage.snapshot();
-  Object.assign(stage, { explode: was.explode, joints: was.joints });
-  stage.pose();
-  stage.setSection(was.section);
-  camera.position.copy(was.pos);
-  controls.target.copy(was.at);
-  controls.update();
-  stage.invalidate();
-  await api('POST', `/pictures/${shot}`, { image });
+let drawing = Promise.resolve();
+/** Take a picture, one at a time. Whatever happens, answer: Copilot is waiting. */
+function picture({ id, shot, options }) {
+  drawing = drawing.then(async () => {
+    const answer = {};
+    try { answer.image = look(await api('GET', `/designs/${id}/model`), options); } catch (e) { console.error(e); answer.error = e.message; }
+    await api('POST', `/pictures/${shot}`, answer);
+  }).catch(console.error);
 }
 
 // ---------- live updates and start ----------
@@ -680,9 +670,9 @@ function listen() {
         forgetBuild();
         if (app.tab === 'build' && app.model) await enterTab('build');
       }
-      else if (e.type === 'picture') await picture(e);
+      else if (e.type === 'picture') picture(e);
       else if (e.type === 'render') await sendPictures(e);
-      else if (e.type === 'show') { await reloadSetup(); await open(e.id); }
+      else if (e.type === 'show' && (e.id !== app.id || app.version)) { await reloadSetup(); await open(e.id); }
       if (e.id !== app.id) return;
       if (e.type === 'design' && !app.version) await refresh();
       else if (e.type === 'comments') await reloadNotes();

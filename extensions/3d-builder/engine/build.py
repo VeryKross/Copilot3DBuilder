@@ -198,7 +198,15 @@ def mass_properties(part):
 # ---------- operations ----------
 
 def build(source, values, edits=()):
-    meta, params, p, design = load(source, values, edits)
+    """What the viewer shows. Kept until the design changes, since fine meshes are slow to make."""
+    built = load(source, values, edits)
+    design = built[3]
+    if not hasattr(design, "viewed"):
+        design.viewed = to_view(*built)
+    return design.viewed
+
+
+def to_view(meta, params, p, design):
     parts = []
     for part in design.parts:
         bb = part.shape.optimalBoundingBox()

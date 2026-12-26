@@ -104,7 +104,8 @@ class Worker {
 
 // ---------- server ----------
 
-export async function startServer({ designs, port = 0 }) {
+/** patience is how long to give a canvas that's still opening, in ms. */
+export async function startServer({ designs, port = 0, patience = 15_000 }) {
   await fsp.mkdir(designs, { recursive: true });
   const cad = new Worker();
   // Slow jobs get their own FreeCAD, so the view and the print plates never queue behind them.
@@ -114,6 +115,14 @@ export async function startServer({ designs, port = 0 }) {
   const tell = (res, event) => res.write(`data: ${JSON.stringify(event)}\n\n`);
   const emit = (event) => { for (const res of listeners.keys()) tell(res, event); };
   let origins = [];
+  /** An open viewer: the one with this name, or else the newest. Opening the canvas returns before its page has connected, so wait a little for one. */
+  async function viewerFor(name) {
+    const pick = () => { const open = [...listeners]; return (open.findLast(([, n]) => n === name) || open.at(-1))?.[0]; };
+    for (const until = Date.now() + patience; !pick() && Date.now() < until;) await new Promise((resolve) => { setTimeout(resolve, 100); });
+    const found = pick();
+    if (!found) throw fail(409, `The 3D Builder canvas isn't connected, so there's nothing to draw with. Open it, or open ${origins[0]} in the browser canvas, then try again.`);
+    return found;
+  }
 
   const locks = new Map();
   const locked = (id, fn) => {
@@ -362,8 +371,9 @@ export async function startServer({ designs, port = 0 }) {
       for (const dir of [images, extras]) await fsp.mkdir(dir);
       const { design, printer, split, out } = await plan(id, { v, formats: ['stl', 'step'] }, files);
       const src = await source(id, v), { title, summary, movie } = (await kitFacts(id, design)).words, notes = [], { ffmpeg } = findTools();
+      const to = await viewerFor(viewer);
       const jobs = await Promise.allSettled([   // let them all finish, so none is still writing when the folder is cleared away
-        render({ id, v, cover, layout: out.layout, bed: printer.bed.slice(0, 2), words: { title, summary }, film: movie && !!ffmpeg && design.steps.length > 0 }, { images, extras, ffmpeg, notes }, viewer),
+        render({ id, v, cover, layout: out.layout, bed: printer.bed.slice(0, 2), words: { title, summary }, film: movie && !!ffmpeg && design.steps.length > 0 }, { images, extras, ffmpeg, notes }, to),
         toProject(id, { v }, { slice: true, byColor: split, saveIn: files }).catch((e) => { if (!e.status) throw e; notes.push(e.message); return null; }),
         checker.call('check', { ...src, bed: printer.bed, avoid: printer.avoid || [] }, 300_000),
       ]);
@@ -402,12 +412,10 @@ export async function startServer({ designs, port = 0 }) {
 
   const renders = new Map();   // job -> what to do with the pictures it sends
   /**
-   * Ask one open viewer for a set of pictures. Resolves to their names once they're all in the images folder.
+   * Ask a viewer for a set of pictures. Resolves to their names once they're all in the images folder.
    * Pictures for the PDF, and the movies as they're drawn, go in the extras folder.
    */
-  function render(job, { images, extras, ffmpeg, notes }, viewer) {
-    const open = [...listeners], [to] = open.findLast(([, name]) => name === viewer) || open.at(-1) || [];
-    if (!to) throw fail(409, 'Open the 3D Builder canvas first');
+  function render(job, { images, extras, ffmpeg, notes }, to) {
     const key = randomUUID(), names = [], movies = new Map((job.film ? [['film', 'assembly.mp4'], ['film-short', 'assembly-short.mp4']] : [])
       .map(([name, file]) => [name, { file: path.join(extras, file), movie: startMovie(ffmpeg, path.join(extras, file)) }]));
     const drop = async ({ movie, file }) => { await movie.stop(); await fsp.rm(file, { force: true }).catch(() => {}); };
@@ -634,24 +642,30 @@ export async function startServer({ designs, port = 0 }) {
 
   // ---------- pictures for Copilot ----------
 
-  const shots = new Map();
-  /** Ask an open viewer for a picture, so Copilot can look at its own work. */
-  function picture(id, options) {
-    if (!listeners.size) throw fail(409, 'Open the 3D Builder canvas first');
-    const shot = `${Date.now()}`;
+  const shots = new Map();   // picture asked for -> what to do with the answer
+  /** Ask a viewer for a picture. Null if it goes away first, as when the canvas is reopened. */
+  function shoot(to, id, options) {
+    const shot = randomUUID();
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { shots.delete(shot); reject(fail(504, "The viewer didn't answer. Is this design open?")); }, 20_000);
-      shots.set(shot, async (image) => {
-        clearTimeout(timer);
-        shots.delete(shot);
-        const dir = path.join(designDir(id), 'pictures');
-        await fsp.mkdir(dir, { recursive: true });
-        const file = path.join(dir, `${slug(options.view || 'iso')}.png`);
-        await fsp.writeFile(file, Buffer.from(image.replace(/^data:image\/png;base64,/, ''), 'base64'));
-        resolve({ file });
-      });
-      emit({ type: 'picture', id, shot, options });
+      const end = (finish, value) => { clearTimeout(timer); shots.delete(shot); to.off('close', gone); finish(value); };
+      const gone = () => end(resolve, null);
+      const timer = setTimeout(() => end(reject, fail(504, 'The 3D Builder canvas took too long to draw this. Try again.')), 30_000);
+      to.on('close', gone);
+      shots.set(shot, ({ image, error }) => (image ? end(resolve, image) : end(reject, fail(422, `The picture couldn't be drawn. ${error || ''}`.trim()))));
+      tell(to, { type: 'picture', id, shot, options });
     });
+  }
+  /** Let Copilot look at its own work. */
+  async function picture(id, options = {}) {
+    await cad.call('build', await source(id));   // a mistake in the design is reported from here, in full
+    let image = null;
+    for (let tries = 0; !image && tries < 3; tries++) image = await shoot(await viewerFor(), id, options);
+    if (!image) throw fail(409, 'The 3D Builder canvas kept closing before the picture was ready');
+    const { view = 'iso', section, explode, joints = {} } = options, dir = path.join(designDir(id), 'pictures');
+    const file = path.join(dir, `${slug([view, section && `section ${section}`, explode && `explode ${explode}`, ...Object.entries(joints).flat()].filter(Boolean).join(' '))}.png`);
+    await fsp.mkdir(dir, { recursive: true });
+    await fsp.writeFile(file, Buffer.from(image.replace(/^data:image\/png;base64,/, ''), 'base64'));
+    return { file };
   }
 
   // ---------- http ----------
@@ -710,7 +724,7 @@ export async function startServer({ designs, port = 0 }) {
     }
     if (where === '/api/import' && req.method === 'POST') return json(await importFile(req, url.searchParams.get('name') || ''));
     if (where.startsWith('/api/pictures/') && req.method === 'POST') {
-      await shots.get(where.slice(14))?.((await readBody(req)).image || '');
+      shots.get(where.slice(14))?.(await readBody(req));
       return json({});
     }
     const sent = /^\/api\/renders\/([\w-]+)(?:\/([^/]+))?$/.exec(where);

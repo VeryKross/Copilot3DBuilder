@@ -50,7 +50,7 @@ const sends = (...names) => async (e) => {
 
 before(async () => {
   Object.assign(process.env, { COPILOT_HOME: path.join(folder, '.home'), BAMBU_STUDIO: 'missing', ORCA_SLICER: 'missing', FFMPEG: 'missing' });
-  app = await startServer({ designs: folder });
+  app = await startServer({ designs: folder, patience: 300 });
   fs.mkdirSync(path.join(folder, 'stand'));
   fs.writeFileSync(path.join(folder, 'stand', 'design.py'), design(80));
 });
@@ -63,7 +63,7 @@ const make = (body = {}) => app.call('POST /api/designs/:id/publish', 'stand', b
 const open = (state) => state.todo.filter((t) => !t.done).map((t) => t.text).join(' | ');
 
 test('a kit needs an open viewer, then gathers text, pictures and files', cad, async () => {
-  await assert.rejects(make(), /Open the 3D Builder canvas first/);
+  await assert.rejects(make(), /canvas isn't connected/);
   assert.ok(!fs.existsSync(kit()));
   close = await openViewer(sends('01-cover.png', '02-plate.png', 'orbit.gif'));
   const state = await make({ words: { tags: ['#Desk', 'tablet', 'tablet'], tips: ['Use a brim'] } });
