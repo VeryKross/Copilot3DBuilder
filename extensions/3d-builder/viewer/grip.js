@@ -6,6 +6,7 @@ const CELL = 3, REACH = 135, FAR = 24;    // mm. The space around the grip is me
 const SOFT = 1.2;                         // how far flesh gives before a finger counts as blocked
 const ROUND = 16;                         // directions the palm is tried from
 const UP = -0.2;                          // people hold things thumb side up. This allows level, but not upside down
+const TURNS = 0.2;                        // cosine of how far a bar can bend from the row of fingers before it leads away from them
 const deg = (r) => (r * 180) / Math.PI;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
@@ -106,20 +107,40 @@ function follow(space, only, whole, from) {
   const out = [{ centre, axis, s: 0 }];
   for (const way of [1, -1]) {
     let at = out[0], going = axis.clone().multiplyScalar(way);
-    for (let s = 6; s <= 60; s += 6) {
-      const next = at.centre.clone().addScaledVector(going, 6);
-      if (!solid(next)) break;
+    /** The bar a little further on, or null where it ends. */
+    const onward = (by) => {
+      const next = at.centre.clone().addScaledVector(going, by);
+      if (!solid(next)) return null;
       const a = whole ? axis.clone() : axisAt(next);
       if (a.dot(going) * way < 0) a.negate();
-      if (Math.abs(a.dot(going)) < 0.75) break;   // it has run into something wider
+      if (Math.abs(a.dot(going)) < 0.75) return null;   // it has run into something wider
       const c = centred(reach, next, a);
-      if (c.distanceTo(next) > 6) break;
-      at = { centre: c, axis: a, s: s * way };
-      going = a.clone().multiplyScalar(way);
+      return c.distanceTo(next) > 6 ? null : { centre: c, axis: a, s: at.s + by * way };
+    };
+    while (Math.abs(at.s) < 72) {
+      const next = onward(6) || onward(3);
+      if (!next) break;
+      const last = Math.abs(next.s - at.s) < 6;
+      at = next;
+      going = at.axis.clone().multiplyScalar(way);
       out.push(at);
+      if (last) break;
     }
   }
-  return out.sort((a, b) => a.s - b.s);
+  out.sort((a, b) => a.s - b.s);
+  const between = (a, b) => ({ centre: a.centre.clone().lerp(b.centre, 0.5), axis: a.axis.clone().add(b.axis).normalize(), s: (a.s + b.s) / 2 });
+  return out.flatMap((l, i) => (i && l.s - out[i - 1].s > 4 ? [between(out[i - 1], l), l] : [l]));
+}
+
+/** The same bar, followed from its own middle, so the answer doesn't depend on quite where it was clicked. Also says where along it the click was. */
+function wholeBar(space, only, whole, from) {
+  let line = follow(space, only, whole, from);
+  for (let i = 0; i < 2; i++) {
+    const half = (line[0].s + line.at(-1).s) / 2, k = Math.max(line.findIndex((l) => l.s >= half), 1), a = line[k - 1], b = line[k];
+    if (b) line = follow(space, only, whole, a.centre.clone().lerp(b.centre, (half - a.s) / (b.s - a.s)));
+  }
+  const here = line.reduce((best, l) => (l.centre.distanceToSquared(from) < best.centre.distanceToSquared(from) ? l : best));
+  return { line, here: here.s };
 }
 
 // ---------- trying a hand position ----------
@@ -225,29 +246,30 @@ function goesThrough(opening, c, m) {
   }
   return false;
 }
-/** How long a row of fingers this thick can sit against the inside of a handle, around where it's held. A bend leaves less room inside than out. */
-function usable(space, opening, s, thick) {
+/** How long a row of fingers this thick can sit against the inside of a handle, around where it's held. Fingers sit in a straight row, so only the distance along that counts. */
+function usable(space, opening, s, thick, row) {
   const sits = opening.map((o) => o.bar.clone().addScaledVector(o.w, o.out + thick / 2)), fits = (i) => !!sits[i] && space.nearest(sits[i]).d >= thick / 2 - SOFT;
-  const at = opening.findIndex((o) => Math.abs(o.s - s) < 4);
+  const at = opening.findIndex((o) => Math.abs(o.s - s) < 1.5);
   if (at < 0 || !fits(at)) return 0;
   let a = at, b = at, long = thick;
-  while (fits(a - 1) && opening[a].s - opening[a - 1].s < 7) { long += sits[a].distanceTo(sits[a - 1]); a--; }
-  while (fits(b + 1) && opening[b + 1].s - opening[b].s < 7) { long += sits[b].distanceTo(sits[b + 1]); b++; }
+  const step = (i, j) => { const d = fits(j) && Math.abs(opening[j].s - opening[i].s) < 7 ? sits[j].clone().sub(sits[i]) : null, along = d && Math.abs(d.dot(row)); return along > TURNS * (d?.length() ?? 0) ? along : 0; };
+  for (let d; (d = step(a, a - 1)); a--) long += d;
+  for (let d; (d = step(b, b + 1)); b++) long += d;
   return long;
 }
 
 async function wraps(space, hand, only, whole, start, person, rest) {
-  const line = follow(space, only, whole, start), R = hand.palm[1].radius, found = [], reach = (p, w) => extent(space, only, whole, p, w, 110), most = 52 * hand.scale;
+  const { line, here } = wholeBar(space, only, whole, start), R = hand.palm[1].radius, found = [], reach = (p, w) => extent(space, only, whole, p, w, 110), most = 52 * hand.scale;
   /** The bar can curve, so take its middle where this finger is. off is how far past its end the finger is. */
   const beside = (c, m) => {
     const p = V(c.at[0], c.at[1], c.at[2]).applyMatrix4(m);
-    let centre, off = Infinity;
-    for (const l of line) { const d = Math.abs(p.clone().sub(l.centre).dot(l.axis)); if (d < off) { off = d; centre = l.centre; } }
-    return { centre, off };
+    let near = line[0];
+    for (const l of line) if (p.distanceToSquared(l.centre) < p.distanceToSquared(near.centre)) near = l;
+    return { centre: near.centre, off: Math.abs(p.sub(near.centre).dot(near.axis)) };
   };
   const onBar = (c, m) => whole || beside(c, m).off < 10, opening = whole ? [] : openingOf(space, only, line);
-  for (const { centre, axis, s } of line) {
-    if (Math.abs(s) > 36) continue;
+  /** Try every way of holding the bar at one place along it. */
+  const tryAt = async ({ centre, axis, s }) => {
     await rest();
     const [u0, v0] = across(axis), gap = whole ? null : gapBeside(space, only, centre, axis)?.w ?? null;
     for (let i = 0; i < ROUND; i++) {
@@ -274,11 +296,16 @@ async function wraps(space, hand, only, whole, start, person, rest) {
           // Fingers go through a handle, with the palm outside it.
           const through = !gap || back.dot(gap) < -0.35;
           found.push({ kind: 'wrap', whole, gap, opening, s, m, closed, beside, back, fingers, line, need, centre, thickness,
-            score: 10 * n - (through ? 0 : 35) + ease(fingers, person, centre) + 6 * thumb.z - (back.z < -0.5 ? 8 : 0) - Math.abs(s) * 0.08 + (closed[0]?.fits ? 1 : 0) });
+            score: 10 * n - (through ? 0 : 35) + ease(fingers, person, centre) + 6 * thumb.z - (back.z < -0.5 ? 8 : 0) - Math.abs(s - here) * 0.08 + (closed[0]?.fits ? 1 : 0) });
         }
       }
     }
-  }
+  };
+  // Go along it in big steps, then look closer around the best places.
+  const near = line.filter((l) => Math.abs(l.s - here) <= 36), big = near.filter((l) => Math.round(l.s) % 6 === 0);
+  for (const l of big) await tryAt(l);
+  const good = [...new Set(found.sort((a, b) => b.score - a.score).map((g) => g.s))].slice(0, 3);
+  for (const l of near) if (!big.includes(l) && good.some((s) => Math.abs(s - l.s) < 4)) await tryAt(l);
   return found;
 }
 
@@ -363,17 +390,23 @@ export async function planGrip({ space, hand, hit, held, person, rest = async ()
       if (found.length) break;
     }
   }
-  // The thumb needs somewhere to go too, and nothing wide stays put without it.
-  let best = null;
-  for (const g of found.sort((a, b) => b.score - a.score).slice(0, 40)) {
-    if (best && g.score + 4 <= best.score) break;
+  // The thumb needs somewhere to go too, and nothing wide stays put without it. A closer look can also rule out a finger, so settle several and keep the best.
+  let best = null, looks = 0;
+  const seen = new Map();
+  for (const g of found.sort((a, b) => b.score - a.score).slice(0, 200)) {
+    if ((best && g.score + 4 <= best.score) || looks > 15) break;
+    const place = g.s ?? 0, times = seen.get(place) ?? 0;
+    if (times > 1) continue;           // enough from this spot, so try further along
     g.thumb ??= closeThumb(space, hand, g.m, hand.table.thumb, g.closed.map((c) => c.c));
     if (!g.thumb || (g.thickness > 45 && !g.thumb.touches)) continue;
-    g.score += g.thumb.touches ? 4 : 0;
-    if (!best || g.score > best.score) best = g;
+    seen.set(place, times + 1);
+    looks++;
+    const grip = finish(space, hand, g, only), count = (l) => l.filter((f) => f.fits).length, score = g.score + (g.thumb.touches ? 4 : 0) - (g.kind === 'wrap' ? 10 * (count(g.closed) - count(grip.fingers)) : 0);
+    if (!best || score > best.score) best = { grip, score };
+    await rest();
   }
   if (!best) return { problem: last > 78 * hand.scale ? 'That\'s too wide for one hand here. Click a narrower spot, or an edge.' : 'A hand can\'t get round that spot. Try clicking nearer an edge, or a clearer side.' };
-  return finish(space, hand, best, only);
+  return best.grip;
 }
 
 /** Settle the fingers exactly, and say how well each one fits. */
@@ -400,7 +433,7 @@ function finish(space, hand, g, only) {
   angles.thumb = [thumb.c.a, thumb.c.b];
   const low = Math.min(...hand.rods(angles).flatMap((r) => [r.from, r.to].map((p) => p.clone().applyMatrix4(m).z - r.radius)));
   // For a handle: how much of its length fingers can use, and how much four of them take up side by side.
-  const row = (list) => list.reduce((n, f) => n + hand.knuckle[f.finger], 0), length = g.gap ? { has: usable(space, g.opening, g.s, hand.knuckle.middle), needs: row(fingers) } : null;
+  const row = (list) => list.reduce((n, f) => n + hand.knuckle[f.finger], 0), length = g.gap ? { has: usable(space, g.opening, g.s, hand.knuckle.middle, V(1, 0, 0).transformDirection(m)), needs: row(fingers) } : null;
   // Each can pass on its own and still be one too many, as they only squash a little.
   for (let fit; length && (fit = fingers.filter((f) => f.fits)).length > 1 && row(fit) - 2 * fit.length > length.has;) Object.assign(fit.at(-1), { fits: false, crowded: true });
   const rooms = fingers.filter((f) => f.fits && f.room !== undefined).map((f) => f.room);

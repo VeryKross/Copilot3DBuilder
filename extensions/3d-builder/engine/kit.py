@@ -88,12 +88,28 @@ class Load:
 
 
 @dataclass
+class Grip:
+    """Where a person holds it, for designs that are meant to be held.
+
+    at       a point on or inside the part that's gripped, such as the middle of a handle's bar
+    fingers  how many should fit: 4 for a mug, fewer for a small loop, 0 for a knob held by fingertips
+    sizes    the hands it should suit
+    """
+    name: str
+    part: str
+    at: tuple
+    fingers: int = 4
+    sizes: tuple = ("small", "average", "large")
+
+
+@dataclass
 class Design:
     parts: list
     joints: list = field(default_factory=list)
     steps: list = field(default_factory=list)
     supplies: list = field(default_factory=list)
     tests: list = field(default_factory=list)
+    grips: list = field(default_factory=list)
 
 
 def box(x0, y0, z0, x1, y1, z1):

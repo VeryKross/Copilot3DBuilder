@@ -71,7 +71,9 @@ export class Handling {
     if (this.gone || this.view !== view) return null;
     if (plan.problem) { this.state = 'hover'; this.away(); return plan; }
     this.grip = plan;
+    this.hit = hit;
     this.body = body;
+    this.middle = plan.centre.clone().applyMatrix4(play.placeOf(body).invert());     // where it's held, on the design
     this.rel = start.invert().multiply(plan.matrix);
     this.move = { from: (this.at ?? plan.matrix).clone(), t: 0, for: REACH, angles: view.angles };
     view.tint(plan.fingers);

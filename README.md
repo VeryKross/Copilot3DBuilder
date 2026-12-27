@@ -20,9 +20,9 @@ It runs on your own PC inside the GitHub Copilot app. Models are built with Free
 
 ![Try it view: the box with its lid folded open and nine steel marbles inside](docs/images/try-it.png)
 
-**Pick it up:** a hand takes hold where you click, and shows whether your fingers fit.
+**Pick it up:** a hand takes hold where you click, and shows whether your fingers fit. Here it's on the optional workbench.
 
-![A hand lifting a blue mug by its handle, beside a panel saying four of four fingers fit and that it weighs 556 g](docs/images/hand.png)
+![A hand lifting a blue mug by its handle over a wooden bench, beside a panel saying four of four fingers fit and that it weighs 553 g](docs/images/hand.png)
 
 **Build it:** choose printer and filament, and see what one plate per color saves.
 
@@ -44,6 +44,7 @@ It runs on your own PC inside the GitHub Copilot app. Models are built with Free
 - **Print:** choose from the printers and filaments in your own Bambu Studio or OrcaSlicer. Multicolor designs get **one plate per color** by default, so the printer never stops to swap filament. For the example box on a Bambu Lab P1P that means 1 h 36 min and 56 g, instead of 4 h 11 min and 99 g on a single plate. Have a multi-tool printer? Choose **All together**.
 - **Assemble:** follow animated assembly steps.
 - **Publish:** make a folder with listing text, pictures, a turning GIF, print files, and assembly instructions as a movie and a PDF, [ready to upload](#share-your-model) to MakerWorld, Printables, Thangs and others.
+- **Good to hold:** Copilot can try a handle in three sizes of hand, and rework it until the fingers fit. [More](#act-on-what-the-hand-finds)
 - **Automatic checks:** gaps, overlaps, printer fit, thin walls, hinge movement, and anything that can't print without supports, such as overhangs or spots that would start in mid-air.
 
 ## What you need
@@ -112,6 +113,18 @@ Open **Try it** and move over the model. A see-through hand follows the pointer.
 The panel shows how many fingers fit, how much handle they can use, the room behind them, the weight, and how far to the side it hangs. Fingers that don't fit turn red. Choose a left or right hand, and small, average or large: they run from a small woman's hand to a large man's, with finger sizes from a US Army survey of 2,300 people.
 
 It can't tell you how comfortable something feels. Skin doesn't squash, and edges don't feel sharp. Turn off **Hand** to drag parts around directly.
+
+**Workbench** puts the model on a wooden bench in a quiet, out-of-focus workshop, at true scale. Things can fall off the edge, and are put back. Your choice is remembered.
+
+### Act on what the hand finds
+
+Choose **Note this for Copilot** in the Grip panel. It writes down what didn't fit, with the measurements and a picture, and you can add your own words. Then tell Copilot "apply my notes".
+
+Copilot can do the same test by itself. This is what it sees, here for a mug whose handle is too short:
+
+![Three hands of different sizes on a mug's handle, with the fingers that don't fit in red](docs/images/hand-test.png)
+
+Ask for a mug, a tool or a knob, and it can try the grip in small, average and large hands and rework the shape until they fit. Designs that aren't made to be held, like a hinge or a vase, skip all this.
 
 ## Share your model
 

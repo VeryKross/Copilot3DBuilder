@@ -59,7 +59,8 @@ const handlers = {
       sizes: model.params.map(({ key, label, value, min, max, unit }) => ({ key, label, value, min, max, unit })),
       parts: model.parts.map((p) => ({ id: p.id, name: p.name, make: p.make, material: p.material, color: p.color, box: p.bbox, grams: Math.round(p.physics.mass * 10) / 10 })),
       joints: model.joints.map(({ kind, name, a, b, min, max }) => ({ kind, name, a, b, min, max })), steps: model.steps.length,
-      openNotes: state.comments.filter((c) => c.status === 'open').map(({ id, text, targets, image }) => ({ id, text, targets, image: image && path.join(state.folder, image) })),
+      grips: model.grips,
+      openNotes: state.comments.filter((c) => c.status === 'open').map(({ id, text, targets, image, handTest }) => ({ id, text, targets, image: image && path.join(state.folder, image), handTest })),
     };
   },
   check_design: (app, { design }) => app.call('POST /api/designs/:id/check', design, {}),
@@ -68,6 +69,7 @@ const handlers = {
     const { peak, peakAt, factor, bend, strength, material } = await app.call('POST /api/designs/:id/stress', design, test);
     return { peakMPa: peak, at: peakAt, safetyMargin: factor, bendsMm: bend, limitMPa: strength, material };
   },
+  hand_test: (app, { design, ...test }) => app.handTest(design, test),
   estimate_print: (app, { design }) => app.call('POST /api/designs/:id/slice', design, {}),
   save_version: (app, { design, note }) => app.call('POST /api/designs/:id/versions', design, { note }),
   finish_note: (app, { design, note, reply }) => app.call('PATCH /api/designs/:id/comments/:cid', design, { status: 'done', reply }, null, note),

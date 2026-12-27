@@ -62,7 +62,7 @@ async function openPage(url, answer) {
   const { body } = await fetch(new URL('/api/events?viewer=test', url), { signal: stop.signal });
   (async () => {
     for await (const chunk of body.pipeThrough(new TextDecoderStream())) for (const line of chunk.split('\n').filter((l) => l.startsWith('data: '))) {
-      const e = JSON.parse(line.slice(6)), reply = e.type === 'picture' && answer(e);
+      const e = JSON.parse(line.slice(6)), reply = ['picture', 'hands'].includes(e.type) && answer(e);
       seen.push(e);
       if (reply) fetch(new URL(`/api/pictures/${e.shot}`, url), { method: 'POST', body: JSON.stringify(reply) });
     }
@@ -96,6 +96,38 @@ test('look says what went wrong, and starts over when the canvas is reopened', c
   const next = await openPage(url, draws);
   assert.match((await looking).file, /back\.png$/);
   next.close();
+});
+
+test('Copilot can try a design in a hand, and checks do it only for designs that are meant to be held', cad, async () => {
+  const { url } = await canvas.open(ctx({})), asked = [];
+  const page = await openPage(url, (e) => { asked.push(e.options); return e.options.grips?.[0].at[0] === 9 ? { error: 'There\'s nothing to hold' } : { tried: [{ name: 'Handle', fits: false, summary: 'Too short.' }], ...draws(e) }; });
+  await assert.rejects(act('hand_test', { design: 'my-hooks' }), /doesn't say where it's held/);
+  await assert.rejects(act('hand_test', { design: 'my-hooks', part: 'hook1', at: [9, 0, 0] }), /couldn't be tried in a hand. There's nothing to hold/);
+  const { grips, picture } = await act('hand_test', { design: 'my-hooks', part: 'hook1', at: [-24, 0, 30], fingers: 2, side: 'both' });
+  assert.equal(grips[0].summary, 'Too short.');
+  assert.ok(fs.statSync(picture).size > 0);
+  assert.deepEqual(asked.at(-1), { grips: [{ name: 'Hook 1', part: 'hook1', at: [-24, 0, 30], fingers: 2 }], sides: ['right', 'left'], picture: true });
+
+  const before = asked.length, file = path.join(project, 'designs', 'my-hooks', 'design.py'), was = fs.readFileSync(file, 'utf8');
+  assert.ok(!(await act('check_design', { design: 'my-hooks' })).some((c) => /hand/.test(c.title)));
+  assert.equal(asked.length, before, 'nothing to try');
+  const { id, file: held } = await act('create_design', { name: 'Held' });
+  fs.writeFileSync(held, 'from kit import *\nPARAMS = []\ndef build(p):\n    return Design(parts=[Part("bar", "Bar", cyl((0, 0, 0), (0, 0, 1), 12, 90))], grips=[Grip("Bar", "bar", at=(0, 0, 45))])\n');
+  assert.deepEqual((await act('check_design', { design: id })).at(-1), { level: 'warn', title: 'Handle doesn\'t suit every hand', detail: 'Too short.' });
+  assert.equal(fs.readFileSync(file, 'utf8'), was);
+  page.close();
+});
+
+test('a note from the hand reaches Copilot with its measurements', cad, async () => {
+  const { url } = await canvas.open(ctx({})), handTest = { hand: 'average right', fingersThatFit: 2, usableLength: 52, neededLength: 78 };
+  const { id } = await (await fetch(new URL('/api/designs/my-hooks/comments', url), { method: 'POST', body: JSON.stringify({ text: 'Too short', kind: 'hand', targets: [{ part: 'hook1' }], handTest }) })).json();
+  assert.deepEqual((await act('get_design', { design: 'my-hooks' })).openNotes.find((n) => n.id === id).handTest, handTest);
+});
+
+test('the workbench choice survives being changed quickly', async () => {
+  const { url } = await canvas.open(ctx({})), set = (on) => fetch(new URL('/api/workbench', url), { method: 'PUT', body: JSON.stringify({ on }) });
+  assert.ok((await Promise.all(Array.from({ length: 12 }, (_, i) => set(i % 2 === 1)))).every((r) => r.ok));
+  assert.equal((await (await fetch(new URL('/api/setup', url))).json()).workbench, true);
 });
 
 test('errors reach Copilot in plain words', cad, async () => {

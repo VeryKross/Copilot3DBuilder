@@ -56,6 +56,20 @@ These are FreeCAD shapes, so anything in FreeCAD's `Part` module works too: `imp
 
 `"revolute"` turns part `b` about a point on part `a`. `"slider"` moves it along the axis. `"fixed"` locks them together. Give every part that's glued, screwed or pressed on a fixed joint, or it's left behind when the user picks the model up in **Try it**. The checks sweep each joint through its range and report the first collision, so set `min` and `max` to what the shape really allows.
 
+## Grip
+
+`Grip(name, part, at, fingers=4, sizes=("small", "average", "large"))`
+
+Says where a person holds the design, in `Design(..., grips=[...])`. Only for things that are held in use. The checks and `hand_test` then try it in simulated hands.
+
+```python
+Grip("Handle", "mug", at=(p["size"] / 2 + p["reach"] + 6, 0, p["height"] / 2))
+```
+
+- `at`: a point on or inside what's gripped, such as the middle of a handle's bar. Work it out from the sizes, so it follows when they change.
+- `fingers`: how many should fit. 4 for a mug or tool, fewer for a small loop, 0 for a knob or lid held by fingertips.
+- `sizes`: which hands it should suit. Leave it alone unless the user says who it's for.
+
 ## Steps, supplies and stress tests
 
 ```python

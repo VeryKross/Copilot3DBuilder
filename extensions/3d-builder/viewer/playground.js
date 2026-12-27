@@ -8,11 +8,13 @@ const PULL = 40;             // how stiffly a dragged part follows the pointer
 const HOLD = 60;             // the same for a hand
 const PACE = 14, SPIN = 5;   // how fast a hand moves (1.4 m/s) and turns (radians/s)
 const STEEL = 7.85e-3;       // g/mm³
+const LOST = -7.5;           // below this, something has reached the floor
 let started;
 
 const vec = (a) => ({ x: a[0] * S, y: a[1] * S, z: a[2] * S });
 
 export class Playground {
+  bodies = new Map();
   balls = [];
   speed = 1;
   paused = false;
@@ -30,8 +32,7 @@ export class Playground {
     this.world = new RAPIER.World({ x: 0, y: 0, z: -G });
     this.world.timestep = DT;
     this.world.numSolverIterations = 8;
-    const table = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-    this.world.createCollider(RAPIER.ColliderDesc.cuboid(50, 50, 1).setTranslation(0, 0, -1).setFriction(0.5), table);
+    this.setTable();
 
     // Parts locked together by fixed joints share one body.
     const owner = new Map(model.parts.map((p) => [p.id, p.id]));
@@ -39,7 +40,6 @@ export class Playground {
     for (const j of model.joints) if (j.kind === 'fixed') owner.set(find(j.b), find(j.a));
 
     this.floor = Math.min(...model.parts.map((p) => p.bbox[0][2]));
-    this.bodies = new Map();
     this.partBody = new Map();
     for (const part of model.parts) {
       const key = find(part.id);
@@ -84,10 +84,35 @@ export class Playground {
     this.sync();
   }
 
+  /** Stand on a bench of this size, or on a table without end. */
+  setTable(bench = null) {
+    if (this.table) this.world.removeCollider(this.table, true);
+    const [w, d, h] = bench ? bench.size.map((v) => (v / 2) * S) : [50, 50, 1], { x, y } = bench?.middle ?? { x: 0, y: 0 };
+    this.table = this.world.createCollider(RAPIER.ColliderDesc.cuboid(w, d, h).setTranslation(x * S, y * S, -h).setFriction(0.5));
+    for (const { rb } of [...this.bodies.values(), ...this.balls]) rb.wakeUp();
+  }
+
+  /** If something falls off the bench, set everything back as it started, once nothing is being held. Marbles are just gone. */
+  retrieve() {
+    const lost = ({ rb }) => rb.translation().z < LOST;
+    for (const b of this.balls.filter(lost)) { this.removeBall(b); this.balls.splice(this.balls.indexOf(b), 1); }
+    if (this.carry || this.grab || ![...this.bodies.values()].some(lost)) return;
+    for (const { rb } of this.bodies.values()) {
+      rb.setTranslation({ x: 0, y: 0, z: (0.2 - this.floor) * S }, true);
+      rb.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+      rb.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      rb.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    }
+  }
+
+  /** Simple shapes that stand in for a part. Worked out once, as a detailed part can take seconds. */
   shapes(part) {
+    const view = this.stage.parts.get(part.id);
+    return (view.solids ??= this.simplify(part, view.geometry));
+  }
+  simplify(part, g) {
     const hulls = part.hulls.map((h) => RAPIER.ColliderDesc.convexHull(floats(h).map((v) => v * S))).filter(Boolean);
     if (hulls.length) return hulls;
-    const g = this.stage.parts.get(part.id).geometry;
     const pos = Float32Array.from(g.getAttribute('position').array, (v) => v * S);
     const auto = RAPIER.ColliderDesc.convexDecomposition(pos, Uint32Array.from(g.index.array)) || RAPIER.ColliderDesc.convexHull(pos);
     return [auto];
@@ -254,6 +279,7 @@ export class Playground {
       this.world.step();
       this.owed -= DT;
     }
+    this.retrieve();
     this.sync();
   }
 

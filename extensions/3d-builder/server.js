@@ -9,6 +9,7 @@ import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { findTools, settingsFile } from './tools.js';
+import { asChecks } from './viewer/checks.js';
 import { PLAIN, Slicer } from './slicers.js';
 import { HiddenPage } from './hidden.js';
 import { startMovie } from './movie.js';
@@ -220,7 +221,7 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
 
   /** The user's preferred slicer, or the one they have. Null when neither is installed. */
   async function slicer() {
-    const { bambu, orca } = findTools(), { slicer: wanted } = await readJson(settingsFile(), {}).catch(() => ({}));
+    const { bambu, orca } = findTools(), { slicer: wanted } = await settings();
     const tool = [bambu, orca].find((t) => t && t.kind === wanted) || bambu || orca;
     if (!tool) return null;
     const known = slicers.get(tool.kind)?.tool;
@@ -470,14 +471,28 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
     });
   }
 
+  let saving = Promise.resolve();
+  /** Choices that apply to every design. */
+  const settings = () => saving.then(() => readJson(settingsFile(), {})).catch(() => ({}));
+  /** Keep one of those choices. One at a time, so quick changes don't trip over each other. */
+  function remember(choice) {
+    const file = settingsFile(), before = settings(), saved = before.then(async (all) => {
+      await fsp.mkdir(path.dirname(file), { recursive: true });
+      await writeJson(file, { ...all, ...choice });
+    });
+    saving = saved.catch(() => {});
+    return saved;
+  }
+
   // ---------- routes ----------
 
   const routes = {
     'GET /api/setup': async () => {
       const tools = findTools(), using = await slicer(), printers = using ? await using.printers() : PLAIN;
+      const { workbench = false } = await settings();
       using?.filaments(printers.find((p) => p.current) || printers[0]).catch(() => {});   // have them ready for Build it
       return {
-        version: VERSION, updated: await newerVersion(),
+        version: VERSION, updated: await newerVersion(), workbench,
         folder: designs, designs: await listDesigns(), examples: await fsp.readdir(EXAMPLES).catch(() => []), printers,
         tools: { freecad: !!tools.freecad, bambu: !!tools.bambu, orca: !!tools.orca },
         slicers: [tools.bambu, tools.orca].filter(Boolean).map((t) => ({ id: t.kind, name: t.name })),
@@ -485,13 +500,16 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
       };
     },
     'PUT /api/slicer': async (body) => {
-      const name = { bambu: 'Bambu Studio', orca: 'OrcaSlicer' }[body.slicer], file = settingsFile();
+      const name = { bambu: 'Bambu Studio', orca: 'OrcaSlicer' }[body.slicer];
       if (!name) throw fail(400, 'Choose "bambu" or "orca"');
       if (!findTools()[body.slicer]) throw fail(422, `${name} isn't installed on this PC`);
-      await fsp.mkdir(path.dirname(file), { recursive: true });
-      await writeJson(file, { ...await readJson(file, {}).catch(() => ({})), slicer: body.slicer });
+      await remember({ slicer: body.slicer });
       emit({ type: 'slicer' });
       return { slicer: name };
+    },
+    'PUT /api/workbench': async (body) => {
+      await remember({ workbench: body.on === true });
+      return {};
     },
     'POST /api/designs': async (body) => {
       const example = body.example && slug(body.example);
@@ -530,8 +548,11 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
       return { model, state: await state(id) };
     }),
     'POST /api/designs/:id/check': async (id, body) => {
-      const { bed, avoid = [] } = await printerFor(id, await slicer());
-      return checker.call('check', { ...(await source(id, body.v)), bed, avoid }, 300_000);
+      const { bed, avoid = [] } = await printerFor(id, await slicer()), src = await source(id, body.v);
+      const checks = await checker.call('check', { ...src, bed, avoid }, 300_000), { grips } = await checker.call('parts', src);
+      if (!grips.length) return checks;      // most things aren't made to be held
+      const hands = await ask('hands', id, { v: body.v }, 120_000).then(({ tried }) => asChecks(tried), (e) => [{ level: 'warn', title: 'It wasn\'t tried in a hand', detail: e.message }]);
+      return [...checks, ...hands];
     },
     'POST /api/designs/:id/stress': async (id, body) => solver.call('stress', {
       ...(await source(id, body.v)), part: body.part, held: body.held, pushed: body.pushed, kg: Number(body.kg), direction: body.direction || [0, 0, -1] }, 900_000),
@@ -556,7 +577,8 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
       const notes = await notesOf(dir);
       const cid = Math.max(0, ...notes.map((c) => c.id)) + 1;
       const comment = { id: cid, text, status: 'open', at: new Date().toISOString(), version: body.version ?? null,
-        kind: body.kind === 'circle' ? 'circle' : 'point', targets: (body.targets || []).slice(0, 12) };
+        kind: ['circle', 'hand'].includes(body.kind) ? body.kind : 'point', targets: (body.targets || []).slice(0, 12) };
+      if (body.handTest && JSON.stringify(body.handTest).length < 4000) comment.handTest = body.handTest;
       const image = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(body.image || '');
       if (image) {
         await fsp.mkdir(path.join(dir, 'comments'), { recursive: true });
@@ -653,32 +675,51 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
     return { id };
   }
 
-  // ---------- pictures for Copilot ----------
+  // ---------- pictures and hand tests for Copilot ----------
 
-  const shots = new Map();   // picture asked for -> what to do with the answer
-  /** Ask a viewer for a picture. Null if it goes away first, as when the canvas is reopened. */
-  function shoot(to, id, options) {
+  const shots = new Map();   // what was asked for -> what to do with the answer
+  const FAILED = { picture: 'The picture couldn\'t be drawn.', hands: 'It couldn\'t be tried in a hand.' };
+  /** Ask a viewer for something once. Null if it goes away first, as when the canvas is reopened. */
+  function askOnce(to, type, id, options, wait) {
     const shot = randomUUID();
     return new Promise((resolve, reject) => {
       const end = (finish, value) => { clearTimeout(timer); shots.delete(shot); to.off('close', gone); finish(value); };
       const gone = () => end(resolve, null);
-      const timer = setTimeout(() => end(reject, fail(504, 'The 3D Builder canvas took too long to draw this. Try again.')), 30_000);
+      const timer = setTimeout(() => end(reject, fail(504, 'The 3D Builder canvas took too long to do this. Try again.')), wait);
       to.on('close', gone);
-      shots.set(shot, ({ image, error }) => (image ? end(resolve, image) : end(reject, fail(422, `The picture couldn't be drawn. ${error || ''}`.trim()))));
-      tell(to, { type: 'picture', id, shot, options });
+      shots.set(shot, (reply) => (reply.error === undefined ? end(resolve, reply) : end(reject, fail(422, `${FAILED[type]} ${reply.error}`.trim()))));
+      tell(to, { type, id, shot, options });
     });
+  }
+  /** Ask whichever viewer is there, and another if that one closes. */
+  async function ask(type, id, options, wait = 30_000) {
+    for (let tries = 0; tries < 3; tries++) { const reply = await askOnce(await viewerFor(), type, id, options, wait); if (reply) return reply; }
+    throw fail(409, 'The 3D Builder canvas kept closing before this was ready');
+  }
+  async function savePicture(id, name, image) {
+    const dir = path.join(designDir(id), 'pictures'), file = path.join(dir, `${slug(name)}.png`);
+    await fsp.mkdir(dir, { recursive: true });
+    await fsp.writeFile(file, Buffer.from(image.replace(/^data:image\/png;base64,/, ''), 'base64'));
+    return file;
   }
   /** Let Copilot look at its own work. */
   async function picture(id, options = {}) {
     await cad.call('build', await source(id));   // a mistake in the design is reported from here, in full
-    let image = null;
-    for (let tries = 0; !image && tries < 3; tries++) image = await shoot(await viewerFor(), id, options);
-    if (!image) throw fail(409, 'The 3D Builder canvas kept closing before the picture was ready');
-    const { view = 'iso', section, explode, joints = {} } = options, dir = path.join(designDir(id), 'pictures');
-    const file = path.join(dir, `${slug([view, section && `section ${section}`, explode && `explode ${explode}`, ...Object.entries(joints).flat()].filter(Boolean).join(' '))}.png`);
-    await fsp.mkdir(dir, { recursive: true });
-    await fsp.writeFile(file, Buffer.from(image.replace(/^data:image\/png;base64,/, ''), 'base64'));
-    return { file };
+    const { image } = await ask('picture', id, options), { view = 'iso', section, explode, joints = {} } = options;
+    return { file: await savePicture(id, [view, section && `section ${section}`, explode && `explode ${explode}`, ...Object.entries(joints).flat()].filter(Boolean).join(' '), image) };
+  }
+  /** Let Copilot see how its work sits in a person's hand: where the design says it's held, or at a point it asks about. */
+  async function handTest(id, { grip, part, at, fingers, sizes, side = 'right' } = {}) {
+    const model = await cad.call('build', await source(id));
+    let grips = model.grips.filter((g) => !grip || g.name.toLowerCase() === grip.toLowerCase());
+    if (part || at) {
+      if (!part || at?.length !== 3 || !at.every(Number.isFinite)) throw fail(400, 'Give both the part and at, a point [x, y, z] on or inside what\'s gripped');
+      grips = [{ name: model.parts.find((p) => p.id === part)?.name ?? part, part, at }];
+    }
+    if (!grips.length) throw fail(422, model.grips.length ? `There's no grip called "${grip}". This design has: ${model.grips.map((g) => g.name).join(', ')}.` : 'This design doesn\'t say where it\'s held. Give a part and a point, or add a Grip to design.py if it\'s meant to be held.');
+    if (fingers !== undefined) grips = grips.map((g) => ({ ...g, fingers }));
+    const { tried, image } = await ask('hands', id, { grips, sizes, sides: side === 'both' ? ['right', 'left'] : [side], picture: true }, 120_000);
+    return { grips: tried, picture: await savePicture(id, `hand ${grips.map((g) => g.name).join(' ')} ${side}`, image) };
   }
 
   // ---------- http ----------
@@ -689,7 +730,7 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
   });
   const TYPES = {
     '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
-    '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.gif': 'image/gif', '.mp4': 'video/mp4', '.pdf': 'application/pdf', '.stl': 'model/stl', '.3mf': 'model/3mf', '.step': 'model/step', '.glb': 'model/gltf-binary',
+    '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.mp4': 'video/mp4', '.pdf': 'application/pdf', '.stl': 'model/stl', '.3mf': 'model/3mf', '.step': 'model/step', '.glb': 'model/gltf-binary',
   };
 
   async function sendFile(res, base, rel, headers = {}, range = '') {
@@ -796,7 +837,7 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
   if (findTools().freecad) cad.start();
 
   return {
-    url: origins[0], designs, picture, emit,
+    url: origins[0], designs, picture, handTest, emit,
     /** Run a route directly, as the canvas actions do. */
     call: (key, ...args) => routes[key](...args),
     close: () => { hidden.close(); clearInterval(updates); watcher.close(); cad.stop(); checker.stop(); solver.stop(); server.closeAllConnections(); server.close(); },

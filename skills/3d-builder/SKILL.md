@@ -20,7 +20,7 @@ Read `kit.md` in this skill's folder before writing or changing a `design.py`. I
 2. **Create it** with `create_design`, starting from an example when one is close, then edit the returned file. The canvas reloads by itself.
 3. **Check it** with `check_design`. Fix every `fail`. Fix each `warn` or tell the user why it's acceptable.
 4. **Look at it.** Call `look` from at least `iso`, `back` and one `section`, and view the pictures. You can ask for them all at once. If parts move, look with joints part-way. Checks can't tell you that something is ugly, on the wrong side or missing.
-5. **Test it** with `stress_test` if anything carries weight.
+5. **Test it** with `stress_test` if anything carries weight, and with `hand_test` if a person holds it in use (see below).
 6. **Slice it.** If a slicer is installed, run `estimate_print` and read each plate's `warning`. Never say a design prints without supports while the check or the slicer disagrees: each catches things the other misses. OrcaSlicer gives no warnings, so there the check is all you have.
 7. **Save it** with `save_version`, then tell the user what you made, the sizes you chose and what to try.
 
@@ -36,7 +36,20 @@ When the user says "apply my notes":
 
 If a note is ambiguous, make the likely change and say how you read it.
 
+A note with `handTest` came from the user picking the model up in **Try it**. Its numbers are what they saw, and its point is where they took hold. Fix the shape, then run `hand_test` at the same place until it's right, and give the before and after in your reply.
+
 `handEdits` are changes the user made in the canvas. They replay on top of `design.py`, so don't duplicate them. Fold them into the file only if asked, then remove them there.
+
+## Make it good to hold
+
+Most designs don't need this. Do it only when holding is part of using the thing: mugs, tools, handles, controllers, bags, knobs and lids. Skip it for hinges, brackets, stands, ornaments, or anything that's only picked up to be put somewhere.
+
+1. Say where it's held with a `Grip` in `design.py`, worked out from the same sizes as the shape so it moves with them. From then on `check_design` tries it in small, average and large hands every time.
+2. Run `hand_test` and view the picture. Fingers that don't fit are red. It gives each hand's fingers, usable and needed length, and room behind the fingers.
+3. Change the shape, not the `Grip`, and test again. Two or three rounds usually do it. Corners, slopes and curves take room away, so a handle has to be longer outside than it needs to be inside.
+4. Tell the user what fits and which hands you settled for. If all four fingers would spoil the design, ask for fewer with `fingers` and say so.
+
+If the shape can't take a hand, such as a tiny cup, two or three fingers is a fair answer. `leftBehind` lists parts that stay on the table when it's picked up: join glued or screwed parts with fixed joints. The test shows what fits and how it balances, not how comfortable it is.
 
 ## Design so it prints well
 
@@ -46,7 +59,7 @@ If a note is ambiguous, make the likely change and say how you read it.
 - **Strength:** layers pull apart easily. Turn parts so the load runs along the layers.
 - **Color:** the canvas prints one plate per color by default, which avoids filament swaps. So make differently colored areas separate parts where that's practical, rather than one part in several colors.
 - **Size:** split anything larger than the printer bed, with pins or tabs to line the pieces up.
-- **Handles:** four average fingers need 80 to 95 mm along the inside of a handle and at least 30 mm of depth behind the bar. Corners and slopes take room away, so measure where fingers really sit. 12 to 20 mm is a good thickness to grip. For one or two fingers, make that a choice you mention. Suggest **Try it**, where a hand picks the model up and shows what fits.
+- **Handles:** four average fingers need 80 to 95 mm along the inside of a handle and at least 30 mm of depth behind the bar. 12 to 20 mm is a good thickness to grip. Corners and slopes take room away, so check it with `hand_test`.
 - **Bought parts:** list screws, magnets and glue as supplies. Model one with `make="buy"` only when the printed parts have to fit around it, and give its real `weight`.
 
 ## Get it ready to share

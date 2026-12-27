@@ -8,7 +8,9 @@ import { after, before, test } from 'node:test';
 import * as THREE from 'three';
 import { startServer } from '../extensions/3d-builder/server.js';
 import { findTools } from '../extensions/3d-builder/tools.js';
+import { asChecks } from '../extensions/3d-builder/viewer/checks.js';
 import { planGrip, Space } from '../extensions/3d-builder/viewer/grip.js';
+import { tryGrips } from '../extensions/3d-builder/viewer/gripping.js';
 import { FINGERS, Hand, SIZES, readHand } from '../extensions/3d-builder/viewer/hand.js';
 
 const cad = { skip: findTools().freecad ? false : 'FreeCAD is not installed' };
@@ -115,6 +117,58 @@ test('a held mug lifts level with its can, feels the right weight, and can be se
   run(1.5);
   assert.ok(play.lean() < 1 && play.placeOf(mugBody).elements[14] > -2, 'it ends up standing on the table');
   play.dispose();
+});
+
+const handOf = (() => { const made = {}; return async (side, size) => (made[side + size] ??= new Hand(files[side], side, size)); })();
+const tried = ({ data, parts }, grips, more) => tryGrips({ model: data, parts, handOf, grips, ...more });
+
+test('a hand test gives the same answer wherever along the handle it starts, and it matches the real opening', cad, async () => {
+  const short = await model('steady', mug(56, 32)), answers = [];
+  for (const z of [42, 49, 57, 62, 71]) answers.push(...(await tried(short, [{ name: 'Handle', part: 'mug', at: [76, 0, z] }], { sizes: ['average'] }))[0].hands);
+  for (const r of answers) assert.ok(r.fingersThatFit === answers[0].fingersThatFit && r.fingersThatFit < 4 && Math.abs(r.usableLength - 56) < 5, JSON.stringify(r));
+});
+
+test('a hand test says who a handle suits, what is missing, and what would be left behind', cad, async () => {
+  // A drain hole under the can, and a figure standing beside the mug that nobody has joined to it.
+  const cup = (tall) => mug(tall, 32).replace('return Design(parts=[', 'figure = cyl((0, -50, 0), (0, 0, 1), 8, 60)\n    return Design(parts=[Part("figure", "Figure", figure),').replace('fuse(cup, loop)', 'cut(fuse(cup, loop), cyl((0, 0, -1), (0, 0, 1), 12, 9))');
+  const at = { name: 'Handle', part: 'mug', at: [76, 0, 57] }, good = await model('suits', cup(94)), [fine] = await tried(good, [at]);
+  assert.equal(fine.summary, 'All 4 fingers fit for small, average, and large hands.');
+  assert.deepEqual(fine.leftBehind, ['Figure'], 'the can stands in the mug, so it comes along');
+  assert.ok(Math.abs(fine.weight - 385 - good.data.parts.find((p) => p.id === 'mug').physics.mass) < 1);
+  const checks = asChecks([fine]);
+  assert.deepEqual(checks.map((c) => [c.level, c.title]), [['pass', 'Handle fits a hand'], ['warn', 'Figure would be left behind']]);
+  good.data.joints.push({ kind: 'fixed', a: 'mug', b: 'figure' });
+  assert.equal((await tried(good, [at], { sizes: ['average'] }))[0].leftBehind, undefined);
+
+  const small = await model('unsuited', cup(52)), [bad] = await tried(small, [at]);
+  assert.ok(!bad.fits && /^Fingers that fit, out of 4: .*A large hand needs \d+ mm of usable length for all four, and there's \d+\./.test(bad.summary), bad.summary);
+  assert.ok((await tried(small, [{ ...at, fingers: 2, sizes: ['average'] }]))[0].fits, 'two fingers can be enough');
+  await assert.rejects(tried(small, [{ ...at, part: 'handle' }]), /no part called "handle"/);
+  await assert.rejects(tried(small, [{ ...at, at: [300, 0, 50] }]), /nothing to hold at 300, 0, 50/);
+});
+
+test('things pushed off the bench are put back as they started', cad, async () => {
+  const { data, parts } = await model('pushed', mug(92, 32)), stage = { data, parts: new Map(parts.map((p) => [p.id, { ...p, node: { matrix: p.matrix } }])), bounds: new THREE.Box3(v(-40, -40, 0), v(90, 40, 125)), model: new THREE.Group(), extras: new THREE.Group() };
+  const play = await Playground.create(stage), run = (seconds) => { for (let i = 0; i < seconds * 25; i++) play.advance(0.04); }, place = (id) => play.placeOf(play.partBody.get(id)).elements;
+  play.setTable({ size: [1600, 760, 36], middle: v(20, 0, 60) });
+  play.dropBall();
+  play.balls[0].rb.setTranslation({ x: 12, y: 0, z: 1 }, true);
+  play.partBody.get('mug').rb.setTranslation({ x: 12, y: 0, z: 0.5 }, true);
+  run(0.3);
+  assert.ok(place('mug')[14] < -100, 'past the end there is nothing to stand on');
+  run(3);
+  assert.ok(Math.hypot(place('mug')[12], place('mug')[13]) < 1 && place('can')[14] > -1 && play.lean() < 1, 'both are back in place');
+  assert.equal(play.balls.length, 0);
+  play.dispose();
+});
+
+test('a grip in a design has to make sense', cad, async () => {
+  const held = (grip) => mug(92, 32).replace('weight=385)])', `weight=385)], grips=[${grip}])`);
+  assert.deepEqual((await model('gripped', held('Grip("Handle", "mug", at=(76, 0, 57))'))).data.grips, [{ name: 'Handle', part: 'mug', at: [76, 0, 57], fingers: 4, sizes: ['small', 'average', 'large'] }]);
+  await assert.rejects(model('grip-part', held('Grip("Handle", "loop", at=(76, 0, 57))')), /grip names a part that doesn't exist: loop/);
+  await assert.rejects(model('grip-fingers', held('Grip("Handle", "mug", at=(76, 0, 57), fingers=5)')), /fingers must be from 0 to 4/);
+  await assert.rejects(model('grip-size', held('Grip("Handle", "mug", at=(76, 0, 57), sizes=("huge",))')), /sizes can be small, average and large/);
+  await assert.rejects(model('grip-point', held('Grip("Handle", "mug", at=(76, 0))')), /at must be a point/);
 });
 
 test('a weight has to make sense', cad, async () => {

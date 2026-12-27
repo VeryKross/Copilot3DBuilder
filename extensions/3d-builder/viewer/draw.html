@@ -15,10 +15,11 @@
 </script>
 <script type="module">
 // No window shows this. The server opens it to draw pictures when the canvas isn't on screen.
-import { makePictures, takePicture } from '/answer.js';
+import { makePictures, takePicture, tryHands } from '/answer.js';
 new EventSource('/api/events?viewer=hidden').onmessage = ({ data }) => {
   const e = JSON.parse(data);
   if (e.type === 'picture') takePicture(e);
+  else if (e.type === 'hands') tryHands(e);
   else if (e.type === 'render') makePictures(e).catch(console.error);
 };
 </script>

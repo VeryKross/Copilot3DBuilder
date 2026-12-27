@@ -88,16 +88,16 @@ export class Stage {
       this.renderer.setPixelRatio(1);
       return;
     }
-    const theme = () => {
-      this.scene.background = new THREE.Color(isDark() ? '#24282d' : '#e9ecef');
+    this.theme = () => {
+      if (!this.room) this.scene.background = new THREE.Color(isDark() ? '#24282d' : '#e9ecef');
       this.edgeColor = isDark() ? '#0c0d0f' : '#2a2f36';
       for (const p of this.parts.values()) p.lines.material.color.set(this.edgeColor);
       this.makeGrid();
       this.invalidate();
     };
-    system.addEventListener('change', theme);
-    new MutationObserver(theme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-color-mode'] });
-    theme();
+    system.addEventListener('change', this.theme);
+    new MutationObserver(this.theme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-color-mode'] });
+    this.theme();
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement);
     this.resize();
   }
@@ -118,6 +118,7 @@ export class Stage {
   }
 
   render() {
+    this.room?.see();
     this.renderer.render(this.scene, this.camera);
     this.onRender();
   }
@@ -378,13 +379,14 @@ export class Stage {
 
   view(name, box) { this.fit(box, new THREE.Vector3(...VIEWS[name]).normalize()); }
 
-  light(sphere) {
+  light(sphere = this.lit) {
+    this.lit = sphere;
     const r = sphere.radius * 2.2;
     this.sun.target.position.copy(sphere.center);
-    this.sun.position.copy(sphere.center).add(new THREE.Vector3(-0.5, -0.65, 1.3).normalize().multiplyScalar(r * 2));
+    this.sun.position.copy(sphere.center).add(new THREE.Vector3(...(this.room ? [-1, 0.12, 1.25] : [-0.5, -0.65, 1.3])).normalize().multiplyScalar(r * 2));
     Object.assign(this.sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: r * 0.2, far: r * 5 });
     this.sun.shadow.camera.updateProjectionMatrix();
-    this.sun.shadow.normalBias = r * 0.0012;
+    this.sun.shadow.normalBias = r * (this.room ? 0.004 : 0.0012);     // a lower sun grazes more surfaces
   }
 
   makeGrid() {
@@ -393,6 +395,7 @@ export class Stage {
     this.grid = new THREE.GridHelper(half * 2, half / 5, isDark() ? '#4d545d' : '#aab1ba', isDark() ? '#363c43' : '#cfd4da');
     this.grid.rotation.x = Math.PI / 2;
     this.grid.position.z = -0.05;
+    this.grid.visible = !this.room;
     this.ground.scale.set(half * 6, half * 6, 1);
     this.ground.position.z = -0.02;
     this.root.add(this.grid);

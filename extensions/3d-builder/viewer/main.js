@@ -2,10 +2,12 @@ import { $, THREE, api, app, at, banner, canvas, fill, floatAt, h, mm, num, oops
 import { Playground } from './playground.js';
 import { FINGERS, SIZES } from './hand.js';
 import { Handling } from './handling.js';
+import { Room } from './room.js';
 import { clickEdit, closeEdit, editOptions, editsPanel, setEditHandler } from './edit.js';
 import { clickStress, enterStress, leaveStress, resetStress, stressOptions, stressPanel } from './stress.js';
 import { buildBox, buildPanel, enterBuild, forgetBuild, leaveBuild } from './build.js';
-import { takePicture } from './answer.js';
+import { takePicture, tryHands } from './answer.js';
+import { lifted, report, sentence, why } from './gripping.js';
 import { kitChanged, sendPictures } from './publish.js';
 // ---------- loading ----------
 
@@ -146,20 +148,24 @@ function handPanel() {
   const choose = (key, options) => segment(key === 'side' ? 'Which hand' : 'Hand size', options, wearing[key], (v) => { wearing[key] = v; wear().catch(oops); });
   if (!wearing.on) return [h('p', {}, 'Drag any part to push or lift it. Drag the background to look around. Turn on Hand to pick things up the way a person would.')];
   const { grip, state } = app.hand || {}, row = (k, v, note) => [h('dt', {}, k, note && h('small', {}, note)), h('dd', {}, v)];
-  const why = (f) => (f.crowded ? 'Squeezed out by the others' : f.past ? 'Beyond the end' : f.gap ? `Needs ${num(f.needs, 0)} mm, has ${num(f.gap, 0)}` : 'Can\'t close around it');
+  const tell = (hit, found, middle) => h('button', { onclick: (e) => noteHand(hit, found, middle, e.target) }, 'Note this for Copilot');
   return [
     h('h2', {}, 'Hand'), choose('side', [['left', 'Left'], ['right', 'Right']]), choose('size', Object.entries(SIZES).map(([k, s]) => [k, s.label])),
     state === 'holding' ? [
       h('h2', {}, 'Grip'),
       h('dl', { class: 'stats' },
         grip.kind === 'wrap' ? row('Fingers that fit', `${grip.fingers.filter((f) => f.fits).length} of 4`) : row('Held between', 'Fingertips'),
-        grip.kind === 'wrap' && FINGERS.map((f, i) => [f, grip.fingers[i]]).filter(([, f]) => !f.fits).map(([f, r]) => row(NAMES[f], r.outside ? 'Outside' : 'No room', r.outside ? null : why(r))),
+        grip.kind === 'wrap' && FINGERS.map((f, i) => [f, grip.fingers[i]]).filter(([, f]) => !f.fits).map(([f, r]) => row(NAMES[f], r.outside ? 'Outside' : 'No room', r.outside ? null : why(r).replace(/^./, (c) => c.toUpperCase()))),
         grip.length && row('Usable handle length', `${num(grip.length.has, 0)} mm`, `${grip.length.has < grip.length.needs - 4 ? 'Too short: four' : 'Four'} fingers need ${num(grip.length.needs, 0)}`),
         grip.room !== null && row('Room behind fingers', `${num(grip.room, 0)} mm`, grip.room < 5 ? 'Knuckles will rub' : null),
         row('Thickness held', `${num(grip.thickness, 0)} mm`)),
       h('dl', { class: 'stats', id: 'weight' }),
+      tell(app.hand.hit, grip, app.hand.middle),
       h('p', {}, 'Drag it to move it. Click it again, or press Esc, to let go. It shows what fits and how it balances, not how comfortable it feels.'),
-    ] : h('p', {}, 'Click a part to take hold of it. Drag the background to look around.'),
+    ] : [
+      app.missed && [h('h2', {}, 'Grip'), h('p', {}, `${app.missed.hit.part.data.name}: ${app.missed.found.problem}`), tell(app.missed.hit, app.missed.found)],
+      h('p', {}, 'Click a part to take hold of it. Drag the background to look around.'),
+    ],
   ];
 }
 function renderTool() {
@@ -340,7 +346,8 @@ function renderTools() {
       }),
       press('Pause', play.paused, () => { play.paused = !play.paused; renderTools(); }),
       press('Slow motion', play.speed < 1, () => { play.speed = play.speed < 1 ? 1 : 0.2; renderTools(); }),
-      h('button', { onclick: () => enterTab('try') }, 'Start over'));
+      h('button', { onclick: () => enterTab('try') }, 'Start over'),
+      press('Workbench', !!app.setup.workbench, () => useBench(!app.setup.workbench).catch(oops)));
   } else bar.replaceChildren();
   bar.hidden = !bar.childElementCount;
   renderOptions();
@@ -378,8 +385,8 @@ for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => stag
 $('#fit').onclick = () => stage.fit(app.tab === 'build' ? buildBox() : undefined);
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    if (app.hand?.state === 'holding') app.hand.letGo();
-    else if (!$('#note').hidden) closeNote();
+    if (!$('#note').hidden) closeNote();
+    else if (app.hand?.state === 'holding') app.hand.letGo();
     else if (!$('#edit').hidden) closeEdit();
     else if (app.measure.length) { app.measure = []; stage.highlight(null); renderOptions(); stage.invalidate(); }
     toggleMenu(false);
@@ -428,14 +435,14 @@ const target = (hit) => ({
   normal: hit.info.normal, radius: hit.info.radius, hole: hit.info.hole, center: hit.info.center,
 });
 
-function openNote(kind, targets, x, y, path) {
+function openNote(kind, targets, x, y, path, text = '') {
   const r = $('#stage').getBoundingClientRect();
   app.note = { kind, targets, path, x: x - r.left, y: y - r.top };
   const names = [...new Set(targets.map((t) => t.partName))];
   $('#note-about').textContent = names.length ? `Change on ${names.join(' and ')}` : 'Change the design';
   const form = $('#note');
+  $('#note-text').value = text;
   floatAt(form, x, y);
-  $('#note-text').value = '';
   $('#note-text').focus();
 }
 function closeNote() {
@@ -446,9 +453,17 @@ function closeNote() {
 $('#note-cancel').onclick = () => { closeNote(); stage.highlight(null); };
 $('#note-text').onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('#note').requestSubmit(); };
 
-async function noteImage({ path, x, y }) {
+/** Start a change note with what the hand found, for the user to add to. */
+function noteHand(hit, found, middle, button) {
+  const { hand } = app.hand.view, r = button.getBoundingClientRect(), handTest = { ...report(found, hand), ...(middle && lifted(app.model, [...stage.parts.values()], hit.part.id, middle)) }, left = handTest.leftBehind;
+  const text = [sentence(handTest), left && `${new Intl.ListFormat('en').format(left)} would be left behind.`, 'Make it better to hold.'].filter(Boolean).join(' ');
+  openNote('hand', [target(hit)], $('#stage').getBoundingClientRect().right, r.top - 40, null, text);
+  Object.assign(app.note, { handTest, picture: stage.snapshot() });    // as it is now, before they let go
+}
+
+async function noteImage({ path, x, y, picture }) {
   const img = new Image();
-  img.src = stage.snapshot();
+  img.src = picture || stage.snapshot();
   await img.decode();
   const scale = Math.min(1, 1400 / canvas.clientWidth);
   const c = h('canvas', { width: Math.round(canvas.clientWidth * scale), height: Math.round(canvas.clientHeight * scale) });
@@ -458,7 +473,7 @@ async function noteImage({ path, x, y }) {
   g.strokeStyle = '#ff5a1f';
   g.lineWidth = 4;
   if (path) g.stroke(new Path2D(path));
-  else { g.beginPath(); g.arc(x, y, 14, 0, Math.PI * 2); g.stroke(); }
+  else if (!picture) { g.beginPath(); g.arc(x, y, 14, 0, Math.PI * 2); g.stroke(); }
   return c.toDataURL('image/png');
 }
 
@@ -467,8 +482,8 @@ $('#note').onsubmit = async (e) => {
   const text = $('#note-text').value.trim();
   if (!text) return $('#note-text').focus();
   try {
-    const { kind, targets } = app.note;
-    await api('POST', at('/comments'), { text, kind, targets, version: app.version || app.state.versions[0]?.v, image: await noteImage(app.note) });
+    const { kind, targets, handTest } = app.note;
+    await api('POST', at('/comments'), { text, kind, targets, handTest, version: app.version || app.state.versions[0]?.v, image: await noteImage(app.note) });
     closeNote();
     stage.highlight(null);
     await reloadNotes();
@@ -613,7 +628,11 @@ function pressHand(hit, e) {
   } else if (hand.state === 'hover' || hand.state === 'away') {
     down.hand = 'new';
     down.plane = stage.root.worldToLocal(hit.point.clone());
-    hand.take(hit).then((r) => { if (r?.problem) toast(r.problem); }).catch(oops);
+    hand.take(hit).then((found) => {
+      app.missed = found?.problem ? { hit, found } : null;
+      if (app.missed) toast(found.problem);
+      renderSide();
+    }).catch(oops);
   } else return false;
   down.start = handPoint(e, down.plane);
   hand.press();
@@ -624,11 +643,33 @@ function dragHand(e) {
   if (p) app.hand.drag(p.sub(down.start));
 }
 
+/** Put the model on a workbench, or back on the plain grid. It's remembered for next time. */
+async function useBench(on) {
+  app.setup.workbench = on;
+  renderTools();
+  await Promise.all([furnish(), api('PUT', '/workbench', { on })]);
+}
+/** Make the surroundings match the setting. */
+async function furnish() {
+  const { play } = app, on = app.setup.workbench;
+  if (!play || on === !!stage.room) return;
+  working(on && 'Setting up the workbench…', 300);
+  const room = on ? await Room.open(stage).finally(() => working()) : null;
+  if (app.play !== play || on !== app.setup.workbench || on === !!stage.room) return;   // they've moved on
+  if (room) room.enter(); else stage.room.leave();
+  play.setTable(room);
+}
+
+let tries = 0;
 async function enterTry() {
+  const mine = ++tries;
+  app.missed = null;
   app.tilt = 0;
   stage.explode = 0;
   app.toggles.delete('explode');
-  app.play = await Playground.create(stage);
+  const play = await Playground.create(stage);
+  if (mine !== tries) return play.dispose();     // they've already gone elsewhere, or started again
+  app.play = play;
   let last = performance.now();
   const run = app.play;
   const frame = (now) => {
@@ -641,14 +682,17 @@ async function enterTry() {
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+  await furnish().catch(oops);
   await wear();
 }
 function leaveTry() {
+  tries++;
   if (!app.play) return;
   app.hand?.dispose();
   app.hand = null;
   app.play.dispose();
   app.play = null;
+  stage.room?.leave();
   stage.root.rotation.set(0, 0, 0);
   stage.root.updateMatrixWorld(true);
   stage.pose();
@@ -738,6 +782,7 @@ function listen() {
         if (app.tab === 'build' && app.model) await enterTab('build');
       }
       else if (e.type === 'picture') takePicture(e);
+      else if (e.type === 'hands') tryHands(e);
       else if (e.type === 'render') await sendPictures(e);
       else if (e.type === 'show' && (e.id !== app.id || app.version)) { await reloadSetup(); await open(e.id); }
       if (e.id !== app.id) return;

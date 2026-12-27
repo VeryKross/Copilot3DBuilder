@@ -10,6 +10,13 @@ These libraries are bundled in `extensions/3d-builder/viewer/vendor`, unmodified
 | gifenc | 1.0.3 | MIT | https://github.com/mattdesl/gifenc |
 | Hand model (`@webxr-input-profiles/assets`, generic-hand) | 1.0.20 | MIT | https://github.com/immersive-web/webxr-input-profiles |
 
+The workbench in **Try it** uses two pictures from [Poly Haven](https://polyhaven.com), in `extensions/3d-builder/viewer/room`. Both are [CC0](https://creativecommons.org/publicdomain/zero/1.0/), so credit isn't required, but it's deserved:
+
+| File | Made from | Changes |
+|---|---|---|
+| `backdrop.jpg` | [Small Workshop](https://polyhaven.com/a/small_workshop) | Blurred, evened out and made smaller |
+| `oak.jpg` | [Oak Veneer 01](https://polyhaven.com/a/oak_veneer_01) | Darkened, calmed and made smaller |
+
 These programs are used if installed, and are not included:
 
 | Program | Used for |

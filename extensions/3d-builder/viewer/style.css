@@ -97,7 +97,7 @@ aside .seg + .seg { margin-top: 6px; }
 #toast { position: absolute; top: 56px; right: 12px; background: var(--text); color: var(--panel); padding: 8px 14px; border-radius: 8px; max-width: min(340px, calc(100% - 24px)); }
 .float { position: absolute; z-index: 5; width: 264px; max-height: calc(100% - 16px); overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; box-shadow: 0 10px 30px #0005; display: grid; gap: 8px; }
 #note label { font-weight: 600; }
-#note textarea { width: 100%; resize: vertical; }
+#note textarea { width: 100%; resize: vertical; field-sizing: content; min-height: 4.5lh; max-height: 12lh; }
 textarea, input[type=text], input[type=number] { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
 .row { display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; }
 

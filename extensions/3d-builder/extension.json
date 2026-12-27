@@ -32,7 +32,7 @@
         },
         {
           "name": "check_design",
-          "description": "Build a design and check it: watertight parts, printer fit, overlaps, joint movement, thin walls, and what can't print without supports: overhangs, long level arms, and places where printing would start in mid-air, with positions in the design.",
+          "description": "Build a design and check it: watertight parts, printer fit, overlaps, joint movement, thin walls, how hands fit any Grip the design declares, and what can't print without supports: overhangs, long level arms, and places where printing would start in mid-air, with positions in the design.",
           "inputSchema": { "type": "object", "properties": { "design": { "type": "string" } }, "required": ["design"] }
         },
         {
@@ -64,6 +64,23 @@
               "direction": { "type": "array", "items": { "type": "number" }, "description": "Push direction [x, y, z]. Defaults to down." }
             },
             "required": ["design", "part", "held", "pushed", "kg"]
+          }
+        },
+        {
+          "name": "hand_test",
+          "description": "See how a design sits in a person's hand, the way Try it does. Works out how small, average and large hands would grip it, and returns how many fingers fit, why others don't, the usable and needed handle length, room behind the fingers, weight, how far to the side it hangs, and anything left behind. Also saves a picture of each hand. Lengths are in mm and weights in grams. Only for things meant to be held, like a mug, tool, knob or carry handle. It can't judge comfort.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "design": { "type": "string" },
+              "grip": { "type": "string", "description": "Name of a Grip in design.py. Omit to try them all." },
+              "part": { "type": "string", "description": "Part id, to try a spot the design doesn't name." },
+              "at": { "type": "array", "items": { "type": "number" }, "description": "With part: a point [x, y, z] in mm on or inside what's gripped, such as the middle of a handle's bar." },
+              "fingers": { "type": "integer", "minimum": 0, "maximum": 4, "description": "How many fingers should fit. 0 if fingertips are enough. Defaults to what the design says, or 4." },
+              "sizes": { "type": "array", "items": { "type": "string", "enum": ["small", "average", "large"] }, "description": "Hands to try. Defaults to what the design says, or all three." },
+              "side": { "type": "string", "enum": ["right", "left", "both"], "description": "Defaults to right. Use both when the design is different on each side." }
+            },
+            "required": ["design"]
           }
         },
         {

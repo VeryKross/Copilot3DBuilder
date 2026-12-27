@@ -79,9 +79,17 @@ def make(source, text, values, edits):
     for j in design.joints:
         if j.a not in ids or j.b not in ids:
             raise ValueError(f"Joint '{j.name}' names a part that doesn't exist")
-    for used in [i for s in design.steps for i in s.parts] + [t.part for t in design.tests]:
+    for used in [i for s in design.steps for i in s.parts] + [t.part for t in design.tests + design.grips]:
         if used not in ids:
-            raise ValueError(f"A step or stress test names a part that doesn't exist: {used}")
+            raise ValueError(f"A step, stress test or grip names a part that doesn't exist: {used}")
+    for g in design.grips:
+        if g.fingers not in range(5):
+            raise ValueError(f"{g.name}: fingers must be from 0 to 4")
+        if not g.sizes or set(g.sizes) - {"small", "average", "large"}:
+            raise ValueError(f"{g.name}: sizes can be small, average and large")
+        g.at = [float(v) for v in g.at]
+        if len(g.at) != 3 or not all(map(math.isfinite, g.at)):
+            raise ValueError(f"{g.name}: at must be a point, as (x, y, z)")
     hand.apply(design, edits)
     return ns.get("META", {}), params, p, design
 
@@ -226,7 +234,7 @@ def to_view(meta, params, p, design):
     return {
         "meta": meta, "parts": parts, "joints": [asdict(j) for j in design.joints],
         "steps": [asdict(s) for s in design.steps], "supplies": [asdict(s) for s in design.supplies],
-        "tests": [asdict(t) for t in design.tests],
+        "tests": [asdict(t) for t in design.tests], "grips": [asdict(g) for g in design.grips],
         "params": [{**asdict(q), "default": q.value, "value": p[q.key]} for q in params],
     }
 
@@ -238,7 +246,8 @@ def list_parts(source, values, edits=()):
         "title": meta.get("title"), "description": meta.get("description"),
         "parts": [{"id": p.id, "name": p.name, "color": p.color, "make": p.make, "material": p.material,
                    "notes": p.notes, "size": print_placement(p)[1]} for p in design.parts],
-        "steps": [asdict(s) for s in design.steps], "supplies": [asdict(s) for s in design.supplies]}
+        "steps": [asdict(s) for s in design.steps], "supplies": [asdict(s) for s in design.supplies],
+        "grips": [asdict(g) for g in design.grips]}
 
 
 def check(source, values, bed, edits=(), avoid=()):
