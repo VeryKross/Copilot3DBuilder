@@ -72,6 +72,8 @@ def make(source, text, values, edits):
     for part in design.parts:
         if part.shape.ShapeType != "Solid" and len(part.shape.Solids) == 1:
             part.shape = part.shape.Solids[0]
+        if part.weight is not None and not part.weight > 0:
+            raise ValueError(f"{part.name} needs a weight above zero, in grams")
         if part.make not in ("print", "buy"):
             raise ValueError(f"{part.name}: make must be 'print' or 'buy'")
     for j in design.joints:
@@ -181,7 +183,7 @@ def view_mesh(shape):
 
 
 def mass_properties(part):
-    rho = DENSITY.get(part.material, 1.2) / 1000
+    rho = part.weight / part.shape.Volume if part.weight else DENSITY.get(part.material, 1.2) / 1000
     m = part.shape.MatrixOfInertia
     tensor = np.array([[m.A11, m.A12, m.A13], [m.A21, m.A22, m.A23], [m.A31, m.A32, m.A33]]) * rho
     values, axes = np.linalg.eigh((tensor + tensor.T) / 2)

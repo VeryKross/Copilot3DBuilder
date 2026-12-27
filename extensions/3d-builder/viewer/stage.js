@@ -314,7 +314,7 @@ export class Stage {
     const part = this.parts.get(hit.object.userData.part);
     const index = hit.faceIndex * 3;
     const face = part.data.mesh.faces.findIndex((f) => index >= f.start && index < f.start + f.count);
-    return { part, face, info: part.data.mesh.faces[face], point: hit.point, ...this.coords(part, hit.point) };
+    return { part, face, info: part.data.mesh.faces[face], point: hit.point, normal: hit.face.normal.clone().transformDirection(hit.object.matrixWorld), ...this.coords(part, hit.point) };
   }
 
   /** local: on the part as designed. assembled: posed but not exploded, which is what measuring needs. */

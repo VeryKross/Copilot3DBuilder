@@ -1,5 +1,7 @@
-import { $, THREE, api, app, at, banner, canvas, fill, floatAt, h, mm, num, oops, press, slider, stage, toast, waiting, working } from './shared.js';
+import { $, THREE, api, app, at, banner, canvas, fill, floatAt, h, mm, num, oops, press, segment, slider, stage, toast, waiting, working } from './shared.js';
 import { Playground } from './playground.js';
+import { FINGERS, SIZES } from './hand.js';
+import { Handling } from './handling.js';
 import { clickEdit, closeEdit, editOptions, editsPanel, setEditHandler } from './edit.js';
 import { clickStress, enterStress, leaveStress, resetStress, stressOptions, stressPanel } from './stress.js';
 import { buildBox, buildPanel, enterBuild, forgetBuild, leaveBuild } from './build.js';
@@ -134,10 +136,31 @@ function renderSide() {
     side.replaceChildren(slot('stress'), slot('comments'), sizesPanel(), slot('edits'), slot('parts'), slot('checks'));
     renderComments(); renderParts(); renderChecks(); renderTool();
   } else if (app.tab === 'try') {
-    side.replaceChildren(h('h2', {}, 'Live readings'), h('dl', { class: 'stats', id: 'readings' }),
-      h('p', {}, 'Drag any part to push or lift it. Drag the background to look around.'),
-      h('p', {}, 'Weights assume solid plastic. A real print has infill, so it will be lighter. Treat this as a preview, not proof.'));
+    fill(side, h('h2', {}, 'Live readings'), h('dl', { class: 'stats', id: 'readings' }), handPanel(),
+      h('p', {}, 'Printed parts are weighed as solid plastic. A real print has infill, so it will be lighter. Treat this as a preview, not proof.'));
   } else fill(side, buildPanel());
+}
+const NAMES = { index: 'Index finger', middle: 'Middle finger', ring: 'Ring finger', little: 'Little finger' };
+/** Which hand to use, and what the grip shows. */
+function handPanel() {
+  const choose = (key, options) => segment(key === 'side' ? 'Which hand' : 'Hand size', options, wearing[key], (v) => { wearing[key] = v; wear().catch(oops); });
+  if (!wearing.on) return [h('p', {}, 'Drag any part to push or lift it. Drag the background to look around. Turn on Hand to pick things up the way a person would.')];
+  const { grip, state } = app.hand || {}, row = (k, v, note) => [h('dt', {}, k, note && h('small', {}, note)), h('dd', {}, v)];
+  const why = (f) => (f.crowded ? 'Squeezed out by the others' : f.past ? 'Beyond the end' : f.gap ? `Needs ${num(f.needs, 0)} mm, has ${num(f.gap, 0)}` : 'Can\'t close around it');
+  return [
+    h('h2', {}, 'Hand'), choose('side', [['left', 'Left'], ['right', 'Right']]), choose('size', Object.entries(SIZES).map(([k, s]) => [k, s.label])),
+    state === 'holding' ? [
+      h('h2', {}, 'Grip'),
+      h('dl', { class: 'stats' },
+        grip.kind === 'wrap' ? row('Fingers that fit', `${grip.fingers.filter((f) => f.fits).length} of 4`) : row('Held between', 'Fingertips'),
+        grip.kind === 'wrap' && FINGERS.map((f, i) => [f, grip.fingers[i]]).filter(([, f]) => !f.fits).map(([f, r]) => row(NAMES[f], r.outside ? 'Outside' : 'No room', r.outside ? null : why(r))),
+        grip.length && row('Usable handle length', `${num(grip.length.has, 0)} mm`, `${grip.length.has < grip.length.needs - 4 ? 'Too short: four' : 'Four'} fingers need ${num(grip.length.needs, 0)}`),
+        grip.room !== null && row('Room behind fingers', `${num(grip.room, 0)} mm`, grip.room < 5 ? 'Knuckles will rub' : null),
+        row('Thickness held', `${num(grip.thickness, 0)} mm`)),
+      h('dl', { class: 'stats', id: 'weight' }),
+      h('p', {}, 'Drag it to move it. Click it again, or press Esc, to let go. It shows what fits and how it balances, not how comfortable it feels.'),
+    ] : h('p', {}, 'Click a part to take hold of it. Drag the background to look around.'),
+  ];
 }
 function renderTool() {
   fill($('#stress'), app.active === 'stress' ? stressPanel() : []);
@@ -301,8 +324,9 @@ function renderTools() {
         renderTools();
       })));
   } else if (app.tab === 'try') {
-    const play = app.play;
+    const play = app.play, held = app.hand?.state === 'holding';
     bar.replaceChildren(
+      held ? h('button', { class: 'primary', onclick: () => app.hand.letGo() }, 'Let go') : press('Hand', wearing.on, () => { wearing.on = !wearing.on; wear().catch(oops); }),
       h('button', { onclick: () => play.dropBall() }, 'Drop a marble'),
       ...play.joints.map((j) => {
         const far = Math.abs(j.spec.max) > Math.abs(j.spec.min) ? j.spec.max : j.spec.min;
@@ -343,7 +367,8 @@ function renderOptions() {
       rows.push(slider(j.name || 'Joint', j.min, j.max, (j.max - j.min) / 180, stage.joints[i], (v) => `${num(v, 0)}${unit}`, (v) => { stage.joints[i] = v; stage.pose(); }));
     }
   } else if (app.tab === 'try') {
-    rows.push(slider('Tilt table', 0, 45, 1, app.tilt || 0, (v) => `${v}°`, setTilt));
+    if (app.hand?.state === 'holding') rows.push(...[['away', 'Tip away'], ['side', 'Tip sideways']].map(([k, label]) => slider(label, -120, 120, 1, app.hand.tip[k], (v) => `${v}°`, (v) => app.hand.turn(k, v))));
+    else rows.push(slider('Tilt table', 0, 45, 1, app.tilt || 0, (v) => `${v}°`, setTilt));
   }
   fill($('#options'), rows);
   $('#options').hidden = !rows.length;
@@ -353,7 +378,8 @@ for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => stag
 $('#fit').onclick = () => stage.fit(app.tab === 'build' ? buildBox() : undefined);
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    if (!$('#note').hidden) closeNote();
+    if (app.hand?.state === 'holding') app.hand.letGo();
+    else if (!$('#note').hidden) closeNote();
     else if (!$('#edit').hidden) closeEdit();
     else if (app.measure.length) { app.measure = []; stage.highlight(null); renderOptions(); stage.invalidate(); }
     toggleMenu(false);
@@ -481,8 +507,7 @@ canvas.addEventListener('pointerdown', (e) => {
   down = { x: e.clientX, y: e.clientY, path: [[e.clientX, e.clientY]] };
   if (app.tab === 'try' && app.play) {
     const hit = stage.pick(e.clientX, e.clientY);
-    if (hit) {
-      app.play.hold(hit);
+    if (wearing.on && app.hand ? pressHand(hit, e) : hit && (app.play.seize(hit), true)) {
       stage.controls.enabled = false;
       canvas.setPointerCapture(e.pointerId);
     }
@@ -492,6 +517,10 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 }, { capture: true });
 canvas.addEventListener('pointermove', (e) => {
+  if (app.hand && wearing.on) {
+    if (down?.hand) dragHand(e);
+    else if (!down) app.hand.hover(e.clientX, e.clientY);
+  }
   if (app.play?.grab) return app.play.pull(stage.aim(e.clientX, e.clientY), stage.camera);
   if (down && app.active === 'change') {
     down.path.push([e.clientX, e.clientY]);
@@ -507,6 +536,7 @@ const lift = (e) => {
   down = null;
   if (!d || e.type === 'pointercancel') return;
   const still = Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5;
+  if (d.hand === 'held' && still) return app.hand?.letGo();
   if (app.active === 'change' && d.drawn && d.path.length > 6) finishLasso(d.path);
   else if (app.active === 'change' && still) {
     const hit = stage.pick(e.clientX, e.clientY);
@@ -518,6 +548,7 @@ const lift = (e) => {
 };
 canvas.addEventListener('pointerup', lift);
 canvas.addEventListener('pointercancel', lift);
+canvas.addEventListener('pointerleave', () => app.hand?.away());
 
 // ---------- labels over the model ----------
 
@@ -554,6 +585,45 @@ stage.onRender = () => {
 
 // ---------- Try it ----------
 
+const wearing = { on: true, side: 'right', size: 'average' };   // kept while the canvas is open
+/** Put on the chosen hand, or take it off. */
+async function wear() {
+  if (!app.play) return;
+  if (!wearing.on) { app.hand?.dispose(); app.hand = null; }
+  else {
+    if (!app.hand) { app.hand = new Handling(app.play, stage); app.hand.changed = () => { if (app.tab === 'try') { renderTools(); renderSide(); } }; }
+    await app.hand.wear(wearing.side, wearing.size);
+  }
+  if (app.tab === 'try') { renderTools(); renderSide(); }
+}
+/** Where the pointer is, on a plane facing the viewer through what's held. In the table's frame. */
+function handPoint(e, through) {
+  const at = stage.root.localToWorld(through.clone()), facing = stage.camera.getWorldDirection(new THREE.Vector3());
+  const p = stage.aim(e.clientX, e.clientY).ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(facing, at), new THREE.Vector3());
+  return p && stage.root.worldToLocal(p);
+}
+/** Start a drag, or take hold. Returns whether the hand will use this press. */
+function pressHand(hit, e) {
+  const { hand } = app;
+  if (!hit) return false;
+  if (hand.state === 'holding') {
+    if (!hand.holds(hit.part.id)) return false;
+    down.hand = 'held';
+    down.plane = hand.spot.clone();
+  } else if (hand.state === 'hover' || hand.state === 'away') {
+    down.hand = 'new';
+    down.plane = stage.root.worldToLocal(hit.point.clone());
+    hand.take(hit).then((r) => { if (r?.problem) toast(r.problem); }).catch(oops);
+  } else return false;
+  down.start = handPoint(e, down.plane);
+  hand.press();
+  return true;
+}
+function dragHand(e) {
+  const p = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 && handPoint(e, down.plane);
+  if (p) app.hand.drag(p.sub(down.start));
+}
+
 async function enterTry() {
   app.tilt = 0;
   stage.explode = 0;
@@ -564,15 +634,19 @@ async function enterTry() {
   const frame = (now) => {
     if (app.play !== run) return;
     run.advance((now - last) / 1000);
+    app.hand?.frame(Math.min((now - last) / 1000, 0.05));
     last = now;
     stage.render();
     readings();
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+  await wear();
 }
 function leaveTry() {
   if (!app.play) return;
+  app.hand?.dispose();
+  app.hand = null;
   app.play.dispose();
   app.play = null;
   stage.root.rotation.set(0, 0, 0);
@@ -594,6 +668,11 @@ function readings() {
   const lean = app.play.lean();
   const rows = app.play.joints.map((j) => [j.spec.name || 'Joint', `${num(app.play.read(j), 0)}${j.turn ? '°' : ' mm'}`]);
   rows.push(['Standing', lean < 3 ? 'Level' : lean < 60 ? `Leaning ${num(lean, 0)}°` : 'Tipped over'], ['Marbles', String(app.play.balls.length)]);
+  const held = $('#weight'), felt = held && app.play.carry && app.play.feel();
+  if (held && app.play.carry) {
+    const up = felt && !app.play.resting();
+    fill(held, h('dt', {}, 'Weight in hand'), h('dd', {}, up ? `${num(felt.weight, 0)} g` : 'On the table'), up && [h('dt', {}, 'Hangs to the side', h('small', {}, 'Further feels heavier')), h('dd', {}, `${num(felt.off, 0)} mm`)]);
+  }
   el.replaceChildren(...rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]));
 }
 

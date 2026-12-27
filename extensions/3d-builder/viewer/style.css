@@ -71,7 +71,7 @@ main { grid-row: 3; display: grid; grid-template-columns: minmax(0, 1fr) 316px; 
 
 .bar { display: flex; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: 0 4px 14px #0002; }
 .bar button { border: 0; background: none; white-space: nowrap; }
-.bar button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.bar button[aria-pressed=true], .bar button.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 #views { position: absolute; top: 12px; left: 12px; }
 #views button { padding: 3px 8px; min-height: 28px; font-size: 13px; }
 #dock { position: absolute; left: 12px; right: 12px; bottom: 14px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
@@ -84,6 +84,7 @@ main { grid-row: 3; display: grid; grid-template-columns: minmax(0, 1fr) 316px; 
 .seg button { min-height: 28px; padding: 2px 10px; }
 .seg button[aria-pressed=true] { background: var(--soft); border-color: var(--accent); font-weight: 600; }
 .seg.wide { margin-top: 12px; }
+aside .seg + .seg { margin-top: 6px; }
 .seg.wide button { flex: 1; }
 #options input[type=number] { width: 72px; }
 #options select { min-height: 28px; padding: 2px 8px; }

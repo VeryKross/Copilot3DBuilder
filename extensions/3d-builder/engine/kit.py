@@ -31,6 +31,7 @@ class Part:
     print_rot  (axis, degrees) that puts the part in its print orientation
     hulls      convex shapes for physics; omit to decompose the mesh automatically
     make       'print' or 'buy'
+    weight     in grams, for something that isn't solid plastic, such as a full can
     """
     id: str
     name: str
@@ -42,6 +43,7 @@ class Part:
     hulls: list = None
     notes: str = ""
     make: str = "print"
+    weight: float = None
 
 
 @dataclass

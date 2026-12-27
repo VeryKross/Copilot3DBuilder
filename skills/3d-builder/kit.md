@@ -40,7 +40,7 @@ These are FreeCAD shapes, so anything in FreeCAD's `Part` module works too: `imp
 
 ## Part
 
-`Part(id, name, shape, color, material, explode, print_rot, hulls, notes, make)`
+`Part(id, name, shape, color, material, explode, print_rot, hulls, notes, make, weight)`
 
 - `shape` must be one solid, positioned where it sits in the assembled object. The whole object rests on z = 0.
 - `material`: PLA, PETG, ABS, ASA or TPU. Sets weight and strength.
@@ -48,12 +48,13 @@ These are FreeCAD shapes, so anything in FreeCAD's `Part` module works too: `imp
 - `print_rot`: `((axis), degrees)` that turns it to its print position, such as `((1, 0, 0), 180)` for upside down.
 - `hulls`: optional list of simple convex shapes for physics. Worth giving for hollow parts; otherwise they're worked out from the mesh.
 - `make`: `"print"`, or `"buy"` for something ready-made that's worth showing, such as a bearing or a magnet.
+- `weight`: grams, for anything that isn't solid plastic. Give it for bought parts, such as `weight=385` for a full 12 oz can. Otherwise they're weighed as solid plastic, and **Try it** is misleading.
 
 ## Joint
 
 `Joint(kind, a, b, name, anchor, axis, min, max, friction)`
 
-`"revolute"` turns part `b` about a point on part `a`. `"slider"` moves it along the axis. `"fixed"` locks them together. The checks sweep each joint through its range and report the first collision, so set `min` and `max` to what the shape really allows.
+`"revolute"` turns part `b` about a point on part `a`. `"slider"` moves it along the axis. `"fixed"` locks them together. Give every part that's glued, screwed or pressed on a fixed joint, or it's left behind when the user picks the model up in **Try it**. The checks sweep each joint through its range and report the first collision, so set `min` and `max` to what the shape really allows.
 
 ## Steps, supplies and stress tests
 

@@ -8,6 +8,7 @@ These libraries are bundled in `extensions/3d-builder/viewer/vendor`, unmodified
 | three-mesh-bvh | 0.10.1 | MIT | https://github.com/gkjohnson/three-mesh-bvh |
 | Rapier (`@dimforge/rapier3d-compat`) | 0.21.0 | Apache-2.0 | https://github.com/dimforge/rapier |
 | gifenc | 1.0.3 | MIT | https://github.com/mattdesl/gifenc |
+| Hand model (`@webxr-input-profiles/assets`, generic-hand) | 1.0.20 | MIT | https://github.com/immersive-web/webxr-input-profiles |
 
 These programs are used if installed, and are not included:
 

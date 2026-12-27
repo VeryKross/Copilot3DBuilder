@@ -17,6 +17,9 @@ const files = {
   '@dimforge/rapier3d-compat/LICENSE': 'rapier/LICENSE',
   'gifenc/dist/gifenc.esm.js': 'gifenc/gifenc.esm.js',
   'gifenc/LICENSE.md': 'gifenc/LICENSE',
+  '@webxr-input-profiles/assets/dist/profiles/generic-hand/left.glb': 'hand/left.glb',
+  '@webxr-input-profiles/assets/dist/profiles/generic-hand/right.glb': 'hand/right.glb',
+  '@webxr-input-profiles/assets/LICENSE.md': 'hand/LICENSE',
 };
 for (const [src, dest] of Object.entries(files)) {
   fs.mkdirSync(path.dirname(path.join(to, dest)), { recursive: true });

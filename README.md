@@ -20,6 +20,10 @@ It runs on your own PC inside the GitHub Copilot app. Models are built with Free
 
 ![Try it view: the box with its lid folded open and nine steel marbles inside](docs/images/try-it.png)
 
+**Pick it up:** a hand takes hold where you click, and shows whether your fingers fit.
+
+![A hand lifting a blue mug by its handle, beside a panel saying four of four fingers fit and that it weighs 556 g](docs/images/hand.png)
+
 **Build it:** choose printer and filament, and see what one plate per color saves.
 
 ![Build it view: base, lid and hinge pin on separate print plates, with time and filament compared against one shared plate](docs/images/build-it.png)
@@ -36,7 +40,7 @@ It runs on your own PC inside the GitHub Copilot app. Models are built with Free
 
 - **Design:** Copilot writes models with named sizes you can drag. Measure, slice through, pull apart, edit by hand, or click a spot and leave a note for Copilot to act on.
 - **Import:** drop in a STEP, STL, 3MF, OBJ, SVG or DXF file.
-- **Test:** see a stress heat map, or try it with simulated physics: open the lid, drop in marbles, tilt the table.
+- **Test:** see a stress heat map, or try it with simulated physics: open the lid, drop in marbles, tilt the table. Or [pick it up](#try-it-in-your-hand) with a simulated hand to check a handle before you print it.
 - **Print:** choose from the printers and filaments in your own Bambu Studio or OrcaSlicer. Multicolor designs get **one plate per color** by default, so the printer never stops to swap filament. For the example box on a Bambu Lab P1P that means 1 h 36 min and 56 g, instead of 4 h 11 min and 99 g on a single plate. Have a multi-tool printer? Choose **All together**.
 - **Assemble:** follow animated assembly steps.
 - **Publish:** make a folder with listing text, pictures, a turning GIF, print files, and assembly instructions as a movie and a PDF, [ready to upload](#share-your-model) to MakerWorld, Printables, Thangs and others.
@@ -96,6 +100,18 @@ Then:
 4. In **Build it**, pick your printer, filament and plates, then choose **Open in Bambu Studio** or **Open in OrcaSlicer**.
 
 Designs are saved in a `designs` folder in your project, or in `Documents\3D Builder` for chats without one. Each is a small Python file you can keep in Git.
+
+## Try it in your hand
+
+Open **Try it** and move over the model. A see-through hand follows the pointer.
+
+1. **Click** a handle, an edge or a part, and the hand takes hold.
+2. **Drag** to lift and move it, and use the **Tip** sliders to pour or drink. Knuckles bump into the table, and loose parts can fall out.
+3. **Click it again**, or press Esc, to let go.
+
+The panel shows how many fingers fit, how much handle they can use, the room behind them, the weight, and how far to the side it hangs. Fingers that don't fit turn red. Choose a left or right hand, and small, average or large: they run from a small woman's hand to a large man's, with finger sizes from a US Army survey of 2,300 people.
+
+It can't tell you how comfortable something feels. Skin doesn't squash, and edges don't feel sharp. Turn off **Hand** to drag parts around directly.
 
 ## Share your model
 

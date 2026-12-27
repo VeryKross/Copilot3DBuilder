@@ -5,6 +5,8 @@ const S = 0.01;              // simulate with 1 unit = 100 mm, where the solver 
 const G = 98.1;              // gravity in those units
 const DT = 1 / 240;
 const PULL = 40;             // how stiffly a dragged part follows the pointer
+const HOLD = 60;             // the same for a hand
+const PACE = 14, SPIN = 5;   // how fast a hand moves (1.4 m/s) and turns (radians/s)
 const STEEL = 7.85e-3;       // g/mm³
 let started;
 
@@ -15,6 +17,7 @@ export class Playground {
   speed = 1;
   paused = false;
   grab = null;
+  carry = null;
 
   static async create(stage) {
     await (started ??= RAPIER.init());
@@ -144,7 +147,7 @@ export class Playground {
 
   // ---------- dragging ----------
 
-  hold(hit) {
+  seize(hit) {
     const body = this.partBody.get(hit.part.id);
     this.grab = { body, local: hit.local.clone(), target: this.stage.root.worldToLocal(hit.point.clone()), world: hit.point.clone() };
     body.rb.wakeUp();
@@ -171,6 +174,75 @@ export class Playground {
     rb.applyImpulseAtPoint(f.multiplyScalar(DT), p, true);
   }
 
+  // ---------- held in a hand ----------
+
+  /** Where a body is, in mm. */
+  placeOf({ rb }) { return new THREE.Matrix4().compose(new THREE.Vector3().copy(rb.translation()).divideScalar(S), new THREE.Quaternion().copy(rb.rotation()), new THREE.Vector3(1, 1, 1)); }
+  /** Where a body's weight acts, in mm. */
+  middleOf({ rb }) { return new THREE.Vector3().copy(rb.worldCom()).divideScalar(S); }
+
+  /**
+   * Put a hand on a body. The hand's rods join the body, so knuckles bump into the table and everything else.
+   * rel is the hand's place on the body, and centre the spot it holds, in mm.
+   */
+  hold(body, rel, rods, centre) {
+    const { rb } = body, up = new THREE.Vector3(0, 1, 0), solid = rods.map(({ from, to, radius }) => {
+      const a = from.clone().applyMatrix4(rel).multiplyScalar(S), b = to.clone().applyMatrix4(rel).multiplyScalar(S), along = b.clone().sub(a);
+      return this.world.createCollider(RAPIER.ColliderDesc.capsule(along.length() / 2, (radius - 1) * S).setTranslation(...a.add(b).multiplyScalar(0.5))
+        .setRotation(new THREE.Quaternion().setFromUnitVectors(up, along.normalize())).setDensity(0).setFriction(0.7), rb);
+    });
+    const total = [...this.bodies.values()].reduce((n, b) => n + b.rb.mass(), 0), turn = new THREE.Quaternion().copy(rb.rotation());
+    this.carry = { body, solid, local: centre.clone().applyMatrix4(this.placeOf(body).invert()), aim: centre.clone(), goal: centre.clone(), turn, turning: turn.clone(),
+      heft: Math.min(total, rb.mass() * 6), slack: new THREE.Vector3(), twist: new THREE.Vector3(), pull: new THREE.Vector3(), strain: new THREE.Vector3() };
+    rb.wakeUp();
+  }
+
+  drop() {
+    for (const c of this.carry?.solid || []) this.world.removeCollider(c, true);
+    this.carry?.body.rb.wakeUp();
+    this.carry = null;
+  }
+
+  /** What the hand feels: the weight in grams, and how far to the side it hangs in mm. Null while something else holds it up. */
+  feel() {
+    const { pull, strain } = this.carry, g = new THREE.Vector3().copy(this.world.gravity), down = g.clone().normalize(), weight = -pull.dot(down) / G;
+    return weight < 0.3 ? null : { weight, off: strain.clone().addScaledVector(down, -strain.dot(down)).length() / (weight * G) / S };
+  }
+
+  /** Is anything other than the hand holding it up? */
+  resting() {
+    const { body } = this.carry, mine = new Set([...this.bodies.values()].map((b) => b.rb.handle));
+    let rests = false;
+    for (let i = 0; i < body.rb.numColliders(); i++) this.world.contactPairsWith(body.rb.collider(i), (c) => { if (!mine.has(c.parent()?.handle) && !this.balls.some((b) => b.rb.handle === c.parent()?.handle)) this.world.contactPair(body.rb.collider(i), c, (m) => { if (m.numSolverContacts()) rests = true; }); });
+    return rests;
+  }
+
+  /** One step of moving what's held towards where the hand wants it. A stiff spring, worked out so it can't overshoot. */
+  bear() {
+    const h = this.carry, { rb } = h.body, m = rb.mass(), q = new THREE.Quaternion().copy(rb.rotation()), v = (o) => new THREE.Vector3().copy(o);
+    h.aim.add(h.goal.clone().sub(h.aim).clampLength(0, (PACE / S) * DT));
+    h.turning.rotateTowards(h.turn, SPIN * DT);
+    const p = h.local.clone().applyQuaternion(q).multiplyScalar(S).add(rb.translation()), spin = v(rb.angvel()), speed = spin.clone().cross(p.clone().sub(rb.worldCom())).add(rb.linvel());
+    const off = h.aim.clone().multiplyScalar(S).sub(p), k = HOLD * HOLD, c = 2 * HOLD;
+    h.slack.addScaledVector(off, DT * 8).clampLength(0, 0.25);      // take up the sag, as an arm does
+    const boost = h.heft / m, soft = 1 + DT * boost * (c + k * DT);
+    const push = off.add(h.slack).multiplyScalar(k).addScaledVector(speed, -(c + k * DT)).multiplyScalar(h.heft / soft).clampLength(0, h.heft * G * 20);
+    rb.applyImpulseAtPoint(push.clone().multiplyScalar(DT), p, true);
+    // The same for turning, about each of the body's own axes.
+    const left = h.turning.clone().multiply(q.clone().invert());
+    if (left.w < 0) left.set(-left.x, -left.y, -left.z, -left.w);
+    const angle = 2 * Math.acos(Math.min(left.w, 1)), err = new THREE.Vector3(left.x, left.y, left.z).setLength(1).multiplyScalar(angle < 1e-5 ? 0 : angle);
+    if (!Number.isFinite(err.x)) err.set(0, 0, 0);
+    h.twist.addScaledVector(err, DT * 8).clampLength(0, 0.3);
+    const frame = q.clone().multiply(new THREE.Quaternion().copy(rb.principalInertiaLocalFrame())), back = frame.clone().invert(), own = v(rb.principalInertia()), reach = p.distanceToSquared(v(rb.worldCom())) * m;
+    const turn = err.add(h.twist).multiplyScalar(k).addScaledVector(spin, -(c + k * DT)).applyQuaternion(back);
+    for (const a of ['x', 'y', 'z']) { const want = (own[a] + reach) * boost, ratio = want / Math.max(own[a], 1e-9); turn[a] *= want / (1 + DT * ratio * (c + k * DT)); }
+    turn.applyQuaternion(frame).clampLength(0, h.heft * G * 10);
+    rb.applyTorqueImpulse(turn.clone().multiplyScalar(DT), true);
+    h.pull.lerp(push, DT * 6);
+    h.strain.lerp(turn, DT * 6);
+  }
+
   // ---------- time ----------
 
   advance(seconds) {
@@ -178,6 +250,7 @@ export class Playground {
     this.owed = Math.min((this.owed || 0) + seconds * this.speed, 0.05);
     while (this.owed >= DT) {
       if (this.grab) this.tug();
+      if (this.carry) this.bear();
       this.world.step();
       this.owed -= DT;
     }

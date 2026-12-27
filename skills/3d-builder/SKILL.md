@@ -46,7 +46,8 @@ If a note is ambiguous, make the likely change and say how you read it.
 - **Strength:** layers pull apart easily. Turn parts so the load runs along the layers.
 - **Color:** the canvas prints one plate per color by default, which avoids filament swaps. So make differently colored areas separate parts where that's practical, rather than one part in several colors.
 - **Size:** split anything larger than the printer bed, with pins or tabs to line the pieces up.
-- **Bought parts:** list screws, magnets and glue as supplies. Model one with `make="buy"` only when the printed parts have to fit around it.
+- **Handles:** four average fingers need 80 to 95 mm along the inside of a handle and at least 30 mm of depth behind the bar. Corners and slopes take room away, so measure where fingers really sit. 12 to 20 mm is a good thickness to grip. For one or two fingers, make that a choice you mention. Suggest **Try it**, where a hand picks the model up and shows what fits.
+- **Bought parts:** list screws, magnets and glue as supplies. Model one with `make="buy"` only when the printed parts have to fit around it, and give its real `weight`.
 
 ## Get it ready to share
 
