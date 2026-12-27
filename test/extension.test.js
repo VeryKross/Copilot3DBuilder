@@ -124,10 +124,12 @@ test('a note from the hand reaches Copilot with its measurements', cad, async ()
   assert.deepEqual((await act('get_design', { design: 'my-hooks' })).openNotes.find((n) => n.id === id).handTest, handTest);
 });
 
-test('the workbench choice survives being changed quickly', async () => {
-  const { url } = await canvas.open(ctx({})), set = (on) => fetch(new URL('/api/workbench', url), { method: 'PUT', body: JSON.stringify({ on }) });
-  assert.ok((await Promise.all(Array.from({ length: 12 }, (_, i) => set(i % 2 === 1)))).every((r) => r.ok));
-  assert.equal((await (await fetch(new URL('/api/setup', url))).json()).workbench, true);
+test('the workbench and sound choices survive being changed quickly', async () => {
+  const { url } = await canvas.open(ctx({})), set = (on) => fetch(new URL('/api/preferences', url), { method: 'PUT', body: JSON.stringify({ workbench: on }) }), read = async () => (await fetch(new URL('/api/setup', url))).json();
+  assert.deepEqual([(await read()).workbench, (await read()).sound], [false, true], 'to begin with');
+  assert.ok((await Promise.all([...Array.from({ length: 12 }, (_, i) => set(i % 2 === 1)), fetch(new URL('/api/preferences', url), { method: 'PUT', body: '{"sound":false,"slicer":"orca"}' })])).every((r) => r.ok));
+  const { workbench, sound } = await read();
+  assert.deepEqual([workbench, sound], [true, false]);
 });
 
 test('errors reach Copilot in plain words', cad, async () => {

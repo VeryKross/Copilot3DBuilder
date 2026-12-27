@@ -489,10 +489,10 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
   const routes = {
     'GET /api/setup': async () => {
       const tools = findTools(), using = await slicer(), printers = using ? await using.printers() : PLAIN;
-      const { workbench = false } = await settings();
+      const { workbench = false, sound = true } = await settings();
       using?.filaments(printers.find((p) => p.current) || printers[0]).catch(() => {});   // have them ready for Build it
       return {
-        version: VERSION, updated: await newerVersion(), workbench,
+        version: VERSION, updated: await newerVersion(), workbench, sound,
         folder: designs, designs: await listDesigns(), examples: await fsp.readdir(EXAMPLES).catch(() => []), printers,
         tools: { freecad: !!tools.freecad, bambu: !!tools.bambu, orca: !!tools.orca },
         slicers: [tools.bambu, tools.orca].filter(Boolean).map((t) => ({ id: t.kind, name: t.name })),
@@ -507,8 +507,8 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
       emit({ type: 'slicer' });
       return { slicer: name };
     },
-    'PUT /api/workbench': async (body) => {
-      await remember({ workbench: body.on === true });
+    'PUT /api/preferences': async (body) => {
+      await remember(Object.fromEntries(['workbench', 'sound'].filter((k) => typeof body[k] === 'boolean').map((k) => [k, body[k]])));
       return {};
     },
     'POST /api/designs': async (body) => {
@@ -730,7 +730,7 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
   });
   const TYPES = {
     '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
-    '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.mp4': 'video/mp4', '.pdf': 'application/pdf', '.stl': 'model/stl', '.3mf': 'model/3mf', '.step': 'model/step', '.glb': 'model/gltf-binary',
+    '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.mp4': 'video/mp4', '.pdf': 'application/pdf', '.stl': 'model/stl', '.3mf': 'model/3mf', '.step': 'model/step', '.glb': 'model/gltf-binary', '.wav': 'audio/wav',
   };
 
   async function sendFile(res, base, rel, headers = {}, range = '') {

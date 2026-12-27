@@ -12,6 +12,7 @@ import { asChecks } from '../extensions/3d-builder/viewer/checks.js';
 import { planGrip, Space } from '../extensions/3d-builder/viewer/grip.js';
 import { tryGrips } from '../extensions/3d-builder/viewer/gripping.js';
 import { FINGERS, Hand, SIZES, readHand } from '../extensions/3d-builder/viewer/hand.js';
+import { voices } from '../extensions/3d-builder/viewer/sound.js';
 
 const cad = { skip: findTools().freecad ? false : 'FreeCAD is not installed' };
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), '3db-hand-')), v = (...a) => new THREE.Vector3(...a);
@@ -147,9 +148,63 @@ test('a hand test says who a handle suits, what is missing, and what would be le
   await assert.rejects(tried(small, [{ ...at, at: [300, 0, 50] }]), /nothing to hold at 300, 0, 50/);
 });
 
+/** Put a design on the table, keeping a list of the knocks it makes. */
+async function onTable({ data, parts }) {
+  const play = await Playground.create({ data, parts: new Map(parts.map((p) => [p.id, { ...p, node: { matrix: p.matrix } }])), bounds: new THREE.Box3(v(-40, -40, 0), v(90, 40, 125)), model: new THREE.Group(), extras: new THREE.Group() });
+  let knocks = [];
+  play.heard = (k) => knocks.push(k);
+  return { play, run: (seconds) => { for (let i = 0; i < seconds * 25; i++) play.advance(0.04); }, heard: () => { const now = knocks; knocks = []; return now; } };
+}
+const between = (k) => k.between.toSorted().join(' ');
+
+test('drops, marbles and closing lids are heard, and standing, holding and lifting are not', cad, async () => {
+  const cup = await model('noisy', mug(92, 32)), { play, run, heard } = await onTable(cup), body = play.partBody.get('mug');
+  run(3);
+  assert.deepEqual(heard(), [], 'nothing taps while it just stands there');
+  const hand = new Hand(files.right, 'right', 'average'), grip = await grab(cup, hand, v(300, -250, 120), v(82, 0, 57));
+  play.hold(body, play.placeOf(body).invert().multiply(grip.matrix), hand.rods(grip.angles), grip.centre);
+  for (let i = 0; i < 25; i++) { play.carry.goal.z += 4; run(0.04); }
+  run(0.5);
+  assert.deepEqual(heard(), [], 'nor while it\'s lifted with a can inside');
+  play.drop();
+  run(1.5);
+  const landed = heard().find((k) => between(k) === 'bench plastic');
+  assert.ok(landed.speed > 0.9 && landed.speed < 2.2, `10 cm is about 1.4 m/s when it lands, heard as ${landed.speed}`);
+  play.dropBall();
+  play.balls[0].rb.setTranslation({ x: 0, y: -3, z: 1 }, true);
+  run(1.5);
+  const [first, ...rest] = heard().filter((k) => between(k) === 'bench marble');
+  assert.ok(first.speed > 1 && rest.every((k) => k.speed < first.speed / 2), 'each bounce is softer');
+  play.dropBall();
+  play.balls[1].rb.setTranslation({ x: 0, y: -3, z: 0.3 }, true);
+  for (let i = 0; i < 200 && ![...play.knocks.values()].some((k) => k.left); i++) play.advance(1 / 240);
+  assert.ok([...play.knocks.values()].some((k) => k.left), 'it has just landed');
+  play.removeBall(play.balls.pop());
+  run(0.2);
+  assert.deepEqual(heard(), [], 'a marble taken away mid-knock is forgotten');
+  play.dispose();
+
+  const box = await onTable(await model('lid', fs.readFileSync(new URL('../extensions/3d-builder/examples/hinged-box/design.py', import.meta.url), 'utf8'))), [lid] = box.play.joints;
+  box.play.drive(lid, lid.spec.max);
+  box.run(1.5);
+  box.heard();
+  box.play.drive(lid, 0);
+  box.run(1.5);
+  assert.ok(box.heard().some((k) => between(k) === 'plastic plastic' && k.speed >= 0.15), 'the lid gives at least a tick, however gently it closes');
+  box.play.dispose();
+});
+
+test('a harder knock sounds louder and brighter, a heavier one deeper, and every sound it asks for exists', () => {
+  const [soft, hard] = [0.1, 1.5].map((speed) => voices({ between: ['bench', 'plastic'], speed, mass: 40 })), sum = (l) => l.reduce((n, x) => n + x.gain, 0);
+  assert.ok(sum(hard) > 5 * sum(soft) && sum(soft) > 0 && hard[0].cutoff > 5 * soft[0].cutoff);
+  const [light, heavy] = [10, 300].map((mass) => voices({ between: ['bench', 'plastic'], speed: 1, mass }).toSorted((a, b) => b.gain - a.gain)[0]);
+  assert.ok(light.clip === 'chip' && heavy.clip === 'thud' && light.rate > 1.4 * heavy.rate && heavy.gain > 1.5 * light.gain);
+  const stuff = ['bench', 'plastic', 'solid', 'rubber', 'marble'];
+  for (const a of stuff) for (const b of stuff.slice(1)) for (const { clip } of voices({ between: [a, b], speed: 1, mass: 50 })) assert.ok(fs.existsSync(new URL(`../extensions/3d-builder/viewer/sounds/${clip}-1.wav`, import.meta.url)), `${a} on ${b}`);
+});
+
 test('things pushed off the bench are put back as they started', cad, async () => {
-  const { data, parts } = await model('pushed', mug(92, 32)), stage = { data, parts: new Map(parts.map((p) => [p.id, { ...p, node: { matrix: p.matrix } }])), bounds: new THREE.Box3(v(-40, -40, 0), v(90, 40, 125)), model: new THREE.Group(), extras: new THREE.Group() };
-  const play = await Playground.create(stage), run = (seconds) => { for (let i = 0; i < seconds * 25; i++) play.advance(0.04); }, place = (id) => play.placeOf(play.partBody.get(id)).elements;
+  const { play, run } = await onTable(await model('pushed', mug(92, 32))), place = (id) => play.placeOf(play.partBody.get(id)).elements;
   play.setTable({ size: [1600, 760, 36], middle: v(20, 0, 60) });
   play.dropBall();
   play.balls[0].rb.setTranslation({ x: 12, y: 0, z: 1 }, true);

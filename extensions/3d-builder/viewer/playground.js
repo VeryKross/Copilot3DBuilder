@@ -9,6 +9,8 @@ const HOLD = 60;             // the same for a hand
 const PACE = 14, SPIN = 5;   // how fast a hand moves (1.4 m/s) and turns (radians/s)
 const STEEL = 7.85e-3;       // g/mm³
 const LOST = -7.5;           // below this, something has reached the floor
+const KNOCK = 0.5;           // slowest knock worth hearing (0.05 m/s)
+const SPREAD = 4;            // steps over which one knock is felt
 let started;
 
 const vec = (a) => ({ x: a[0] * S, y: a[1] * S, z: a[2] * S });
@@ -20,6 +22,9 @@ export class Playground {
   paused = false;
   grab = null;
   carry = null;
+  heard = null;              // called for each knock, as { between: [what, what], speed in m/s, mass in g, at in mm }
+  knocks = new Map();
+  settling = 0.12 / DT;      // steps at the start, while everything finds its place, that aren't heard
 
   static async create(stage) {
     await (started ??= RAPIER.init());
@@ -32,6 +37,7 @@ export class Playground {
     this.world = new RAPIER.World({ x: 0, y: 0, z: -G });
     this.world.timestep = DT;
     this.world.numSolverIterations = 8;
+    this.events = new RAPIER.EventQueue(true);
     this.setTable();
 
     // Parts locked together by fixed joints share one body.
@@ -53,7 +59,7 @@ export class Playground {
       this.partBody.set(part.id, body);
       const { mass, com, inertia, frame } = part.physics;
       this.shapes(part).forEach((desc, i) => {
-        desc.setFriction(0.45).setRestitution(0.12);
+        desc.setFriction(0.45).setRestitution(0.12).setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(0);
         if (i === 0) {
           desc.setMassProperties(mass, vec(com), { x: inertia[0] * S * S, y: inertia[1] * S * S, z: inertia[2] * S * S },
             { x: frame[0], y: frame[1], z: frame[2], w: frame[3] });
@@ -155,7 +161,8 @@ export class Playground {
     const at = [c.x + spread(), c.y + spread(), box.max.z - this.floor + 80 + (this.balls.length % 5) * 20];
     const rb = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(at[0] * S, at[1] * S, at[2] * S)
       .setCcdEnabled(true).setLinearDamping(0.4).setAngularDamping(2.5));
-    this.world.createCollider(RAPIER.ColliderDesc.ball(radius * S).setMass((4 / 3) * Math.PI * radius ** 3 * STEEL).setFriction(0.35).setRestitution(0.35), rb);
+    this.world.createCollider(RAPIER.ColliderDesc.ball(radius * S).setMass((4 / 3) * Math.PI * radius ** 3 * STEEL).setFriction(0.35).setRestitution(0.35)
+      .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(0), rb);
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 20), new THREE.MeshStandardMaterial({ color: '#b9c0c9', metalness: 0.9, roughness: 0.25 }));
     mesh.castShadow = mesh.receiveShadow = true;
     this.stage.extras.add(mesh);
@@ -164,6 +171,7 @@ export class Playground {
   }
 
   removeBall({ rb, mesh }) {
+    for (const [key, k] of this.knocks) if (k.a?.handle === rb.handle || k.b?.handle === rb.handle) this.knocks.delete(key);     // it can't be asked about once it's gone
     this.world.removeRigidBody(rb);
     mesh.removeFromParent();
     mesh.geometry.dispose();
@@ -268,6 +276,89 @@ export class Playground {
     h.strain.lerp(turn, DT * 6);
   }
 
+  // ---------- knocks ----------
+
+  /** What something is made of, as far as sound goes. */
+  stuff(rb) {
+    if (!rb) return 'bench';
+    const body = [...this.bodies.values()].find((b) => b.rb.handle === rb.handle);
+    if (!body) return 'marble';
+    const { make, material } = this.stage.data.parts.filter((p) => body.parts.includes(p.id)).sort((a, b) => b.physics.mass - a.physics.mass)[0];
+    return make === 'buy' ? 'solid' : material === 'TPU' ? 'rubber' : 'plastic';
+  }
+
+  /** How everything is moving, by body. */
+  motions() {
+    const all = new Map(), v = (o) => new THREE.Vector3(o.x, o.y, o.z);
+    for (const { rb } of [...this.bodies.values(), ...this.balls]) all.set(rb.handle, { rb, speed: v(rb.linvel()), spin: v(rb.angvel()), middle: v(rb.worldCom()) });
+    return all;
+  }
+
+  /** The most two things can be closing on each other, from how they were moving. Null is the bench. Things that travel together don't close at all. */
+  closing(a, b) {
+    const [one, two] = [a, b].map((rb) => rb && this.before.get(rb.handle)), light = !two || (one && one.rb.mass() <= two.rb.mass()) ? one : two;
+    if (!light) return 0;
+    const at = (m) => (m ? m.spin.clone().cross(light.middle.clone().sub(m.middle)).add(m.speed) : new THREE.Vector3()), spin = (m) => m?.spin ?? new THREE.Vector3(), i = light.rb.principalInertia();
+    return at(one).distanceTo(at(two)) + spin(one).distanceTo(spin(two)) * Math.sqrt((2 * Math.max(i.x, i.y, i.z)) / light.rb.mass());
+  }
+
+  /** Take one step, listening for knocks: contacts that push much harder than whatever is just resting or being pressed there. */
+  step() {
+    if (!this.heard || this.settling-- > 0) { this.before = null; this.world.step(); return; }
+    this.before ??= this.motions();       // from the end of the last step, before any hand has pulled on it
+    const rates = this.joints.map((j) => this.rate(j));
+    this.world.step(this.events);
+
+    const pushes = new Map();
+    this.events.drainContactForceEvents((e) => {
+      const [c, d] = [e.collider1(), e.collider2()].map((h) => this.world.getCollider(h)), a = c?.parent(), b = d?.parent();
+      if (!c || !d || this.carry?.solid.some((s) => s.handle === c.handle || s.handle === d.handle)) return;     // a hand makes no knock
+      const key = a && b ? [a.handle, b.handle].sort((p, q) => p - q).join() : `${(a ?? b).handle}`;
+      const p = pushes.get(key) ?? { a, b, push: 0 };
+      p.push += e.totalForceMagnitude() * DT;
+      pushes.set(key, p);
+    });
+    for (const [key, { a, b, push }] of pushes) {
+      const k = this.knocks.get(key) ?? { calm: 0, rest: 0 }, mass = a && b ? (a.mass() * b.mass()) / (a.mass() + b.mass()) : (a ?? b).mass();
+      this.knocks.set(key, k);
+      k.seen = true;
+      if (!k.left && k.rest <= 0 && push > 2.5 * k.calm + mass * KNOCK * 0.5) Object.assign(k, { left: SPREAD, sum: 0, limit: this.closing(a, b), a, b, mass });
+      if (k.left) { k.sum += Math.max(push - k.calm, 0); if (!--k.left) this.knocked(k); } else k.calm += (push - k.calm) * 0.08;
+    }
+    for (const [key, k] of this.knocks) {
+      k.rest--;
+      if (!k.seen) { if (k.left && !--k.left) this.knocked(k); k.calm *= 0.92; if (k.calm < 1e-3 && !k.left && k.rest < 0) this.knocks.delete(key); }
+      k.seen = false;
+    }
+    this.joints.forEach((j, i) => this.stop(j, rates[i]));
+    this.before = this.motions();
+  }
+
+  knocked(k) {
+    const speed = Math.min(k.sum / k.mass, k.limit * 1.2);
+    k.rest = 8;
+    k.calm = Math.max(k.calm, (k.sum / SPREAD) * 0.5);
+    if (speed < KNOCK) return;
+    const from = [k.a, k.b].filter(Boolean).sort((a, b) => a.mass() - b.mass())[0], p = from.translation();
+    this.heard({ between: [this.stuff(k.a), this.stuff(k.b)], speed: speed / 10, mass: from.mass(), at: [p.x / S, p.y / S, p.z / S] });
+  }
+
+  /** How fast a joint is moving, along or around its axis. */
+  rate({ a, b, axis, turn }) {
+    const q = a.rb.rotation(), [u, v] = turn ? [a.rb.angvel(), b.rb.angvel()] : [a.rb.linvel(), b.rb.linvel()];
+    return new THREE.Vector3(v.x - u.x, v.y - u.y, v.z - u.z).dot(axis.clone().applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w)));
+  }
+
+  /** A lid closing, or anything else reaching the end of its travel. Its parts never touch in the simulation, so listen to the joint. */
+  stop(j, rate) {
+    const at = this.read(j), near = j.turn ? 0.6 : 0.15, end = at < j.spec.min + near ? -1 : at > j.spec.max - near ? 1 : 0;
+    if (end && end !== j.end && rate * end > 0.07) {
+      const { rb } = j.b, reach = j.turn ? Math.sqrt(j.heft / rb.mass()) : 1, speed = Math.max(rate * end * reach, 1.5), p = rb.translation();     // even a lid closed with care gives a tick
+      this.heard({ between: [this.stuff(j.a.rb), this.stuff(rb)], speed: speed / 10, mass: rb.mass(), at: [p.x / S, p.y / S, p.z / S] });
+    }
+    if (end) j.end = end; else if (at > j.spec.min + near * 3 && at < j.spec.max - near * 3) j.end = 0;
+  }
+
   // ---------- time ----------
 
   advance(seconds) {
@@ -276,7 +367,7 @@ export class Playground {
     while (this.owed >= DT) {
       if (this.grab) this.tug();
       if (this.carry) this.bear();
-      this.world.step();
+      this.step();
       this.owed -= DT;
     }
     this.retrieve();
@@ -299,6 +390,7 @@ export class Playground {
 
   dispose() {
     this.balls.forEach((b) => this.removeBall(b));
+    this.events.free();
     this.world.free();
   }
 }

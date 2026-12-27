@@ -3,6 +3,7 @@ import { Playground } from './playground.js';
 import { FINGERS, SIZES } from './hand.js';
 import { Handling } from './handling.js';
 import { Room } from './room.js';
+import { Speaker } from './sound.js';
 import { clickEdit, closeEdit, editOptions, editsPanel, setEditHandler } from './edit.js';
 import { clickStress, enterStress, leaveStress, resetStress, stressOptions, stressPanel } from './stress.js';
 import { buildBox, buildPanel, enterBuild, forgetBuild, leaveBuild } from './build.js';
@@ -347,7 +348,8 @@ function renderTools() {
       press('Pause', play.paused, () => { play.paused = !play.paused; renderTools(); }),
       press('Slow motion', play.speed < 1, () => { play.speed = play.speed < 1 ? 1 : 0.2; renderTools(); }),
       h('button', { onclick: () => enterTab('try') }, 'Start over'),
-      press('Workbench', !!app.setup.workbench, () => useBench(!app.setup.workbench).catch(oops)));
+      press('Workbench', !!app.setup.workbench, () => useBench(!app.setup.workbench).catch(oops)),
+      press('Sound', !!app.setup.sound, () => useSound(!app.setup.sound).catch(oops)));
   } else bar.replaceChildren();
   bar.hidden = !bar.childElementCount;
   renderOptions();
@@ -647,8 +649,27 @@ function dragHand(e) {
 async function useBench(on) {
   app.setup.workbench = on;
   renderTools();
-  await Promise.all([furnish(), api('PUT', '/workbench', { on })]);
+  await Promise.all([furnish(), api('PUT', '/preferences', { workbench: on })]);
 }
+const speaker = new Speaker();
+/** Let knocks be heard, or not. It's remembered too. */
+async function useSound(on) {
+  app.setup.sound = on;
+  renderTools();
+  await Promise.all([hear(), api('PUT', '/preferences', { sound: on })]);
+}
+/** Make the sound match the setting. */
+async function hear() {
+  const { play } = app;
+  if (!play || !app.setup.sound) { speaker.sleep(); if (play) play.heard = null; return; }
+  play.heard = (knock) => {
+    const { x } = stage.toScreen(stage.root.localToWorld(new THREE.Vector3(...knock.at)));
+    speaker.play(knock, { pan: THREE.MathUtils.clamp((x / canvas.clientWidth) * 2 - 1, -1, 1) * 0.6, slow: play.speed < 1 });
+  };
+  await speaker.wake();
+}
+// Browsers keep quiet until the first click or key press, whatever that is on.
+for (const press of ['pointerdown', 'keydown']) addEventListener(press, () => { if (app.play?.heard) speaker.wake().catch(oops); }, { capture: true });
 /** Make the surroundings match the setting. */
 async function furnish() {
   const { play } = app, on = app.setup.workbench;
@@ -682,6 +703,7 @@ async function enterTry() {
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+  hear().catch(oops);
   await furnish().catch(oops);
   await wear();
 }
@@ -693,6 +715,7 @@ function leaveTry() {
   app.play.dispose();
   app.play = null;
   stage.room?.leave();
+  speaker.sleep();
   stage.root.rotation.set(0, 0, 0);
   stage.root.updateMatrixWorld(true);
   stage.pose();

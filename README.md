@@ -116,6 +116,8 @@ It can't tell you how comfortable something feels. Skin doesn't squash, and edge
 
 **Workbench** puts the model on a wooden bench in a quiet, out-of-focus workshop, at true scale. Things can fall off the edge, and are put back. Your choice is remembered.
 
+**Sound** plays a real recording for each knock: plastic on wood, a lid closing, marbles on the bench or on each other. Faster is louder, and heavier is deeper, so you can hear the difference between setting something down and dropping it. Sliding and rolling are silent. It's on to begin with, and stays off once you turn it off.
+
 ### Act on what the hand finds
 
 Choose **Note this for Copilot** in the Grip panel. It writes down what didn't fit, with the measurements and a picture, and you can add your own words. Then tell Copilot "apply my notes".
