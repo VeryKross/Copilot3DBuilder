@@ -147,7 +147,7 @@ const NAMES = { index: 'Index finger', middle: 'Middle finger', ring: 'Ring fing
 /** Which hand to use, and what the grip shows. */
 function handPanel() {
   const choose = (key, options) => segment(key === 'side' ? 'Which hand' : 'Hand size', options, wearing[key], (v) => { wearing[key] = v; wear().catch(oops); });
-  if (!wearing.on) return [h('p', {}, 'Drag any part to push or lift it. Drag the background to look around. Turn on Hand to pick things up the way a person would.')];
+  if (!app.setup.hand) return [h('p', {}, 'Drag any part to push or lift it. Drag the background to look around. Turn on Hand to pick things up the way a person would.')];
   const { grip, state } = app.hand || {}, row = (k, v, note) => [h('dt', {}, k, note && h('small', {}, note)), h('dd', {}, v)];
   const tell = (hit, found, middle) => h('button', { onclick: (e) => noteHand(hit, found, middle, e.target) }, 'Note this for Copilot');
   return [
@@ -333,7 +333,7 @@ function renderTools() {
   } else if (app.tab === 'try') {
     const play = app.play, held = app.hand?.state === 'holding';
     bar.replaceChildren(
-      held ? h('button', { class: 'primary', onclick: () => app.hand.letGo() }, 'Let go') : press('Hand', wearing.on, () => { wearing.on = !wearing.on; wear().catch(oops); }),
+      held ? h('button', { class: 'primary', onclick: () => app.hand.letGo() }, 'Let go') : press('Hand', !!app.setup.hand, () => useHand(!app.setup.hand).catch(oops)),
       h('button', { onclick: () => play.dropBall() }, 'Drop a marble'),
       ...play.joints.map((j) => {
         const far = Math.abs(j.spec.max) > Math.abs(j.spec.min) ? j.spec.max : j.spec.min;
@@ -524,7 +524,7 @@ canvas.addEventListener('pointerdown', (e) => {
   down = { x: e.clientX, y: e.clientY, path: [[e.clientX, e.clientY]] };
   if (app.tab === 'try' && app.play) {
     const hit = stage.pick(e.clientX, e.clientY);
-    if (wearing.on && app.hand ? pressHand(hit, e) : hit && (app.play.seize(hit), true)) {
+    if (app.hand ? pressHand(hit, e) : hit && (app.play.seize(hit), true)) {
       stage.controls.enabled = false;
       canvas.setPointerCapture(e.pointerId);
     }
@@ -534,7 +534,7 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 }, { capture: true });
 canvas.addEventListener('pointermove', (e) => {
-  if (app.hand && wearing.on) {
+  if (app.hand) {
     if (down?.hand) dragHand(e);
     else if (!down) app.hand.hover(e.clientX, e.clientY);
   }
@@ -602,11 +602,16 @@ stage.onRender = () => {
 
 // ---------- Try it ----------
 
-const wearing = { on: true, side: 'right', size: 'average' };   // kept while the canvas is open
+const wearing = { side: 'right', size: 'average' };   // kept while the canvas is open
+/** Pick things up with a hand, or drag them about. It's remembered for next time. */
+async function useHand(on) {
+  app.setup.hand = on;
+  await Promise.all([wear(), api('PUT', '/preferences', { hand: on })]);
+}
 /** Put on the chosen hand, or take it off. */
 async function wear() {
   if (!app.play) return;
-  if (!wearing.on) { app.hand?.dispose(); app.hand = null; }
+  if (!app.setup.hand) { app.hand?.dispose(); app.hand = null; }
   else {
     if (!app.hand) { app.hand = new Handling(app.play, stage); app.hand.changed = () => { if (app.tab === 'try') { renderTools(); renderSide(); } }; }
     await app.hand.wear(wearing.side, wearing.size);

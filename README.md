@@ -104,7 +104,7 @@ Designs are saved in a `designs` folder in your project, or in `Documents\3D Bui
 
 ## Try it in your hand
 
-Open **Try it** and move over the model. A see-through hand follows the pointer.
+Open **Try it**, turn on **Hand** and move over the model. A see-through hand follows the pointer. It's off to begin with, as most designs aren't made to be held, and your choice is remembered.
 
 1. **Click** a handle, an edge or a part, and the hand takes hold.
 2. **Drag** to lift and move it, and use the **Tip** sliders to pour or drink. Knuckles bump into the table, and loose parts can fall out.
@@ -112,7 +112,7 @@ Open **Try it** and move over the model. A see-through hand follows the pointer.
 
 The panel shows how many fingers fit, how much handle they can use, the room behind them, the weight, and how far to the side it hangs. Fingers that don't fit turn red. Choose a left or right hand, and small, average or large: they run from a small woman's hand to a large man's, with finger sizes from a US Army survey of 2,300 people.
 
-It can't tell you how comfortable something feels. Skin doesn't squash, and edges don't feel sharp. Turn off **Hand** to drag parts around directly.
+It can't tell you how comfortable something feels. Skin doesn't squash, and edges don't feel sharp. With **Hand** off, you drag parts around directly.
 
 **Workbench** puts the model on a wooden bench in a quiet, out-of-focus workshop, at true scale. Things can fall off the edge, and are put back. Your choice is remembered.
 

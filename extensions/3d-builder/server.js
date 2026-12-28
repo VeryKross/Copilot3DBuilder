@@ -489,10 +489,10 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
   const routes = {
     'GET /api/setup': async () => {
       const tools = findTools(), using = await slicer(), printers = using ? await using.printers() : PLAIN;
-      const { workbench = false, sound = true } = await settings();
+      const { hand = false, workbench = false, sound = true } = await settings();
       using?.filaments(printers.find((p) => p.current) || printers[0]).catch(() => {});   // have them ready for Build it
       return {
-        version: VERSION, updated: await newerVersion(), workbench, sound,
+        version: VERSION, updated: await newerVersion(), hand, workbench, sound,
         folder: designs, designs: await listDesigns(), examples: await fsp.readdir(EXAMPLES).catch(() => []), printers,
         tools: { freecad: !!tools.freecad, bambu: !!tools.bambu, orca: !!tools.orca },
         slicers: [tools.bambu, tools.orca].filter(Boolean).map((t) => ({ id: t.kind, name: t.name })),
@@ -508,7 +508,7 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
       return { slicer: name };
     },
     'PUT /api/preferences': async (body) => {
-      await remember(Object.fromEntries(['workbench', 'sound'].filter((k) => typeof body[k] === 'boolean').map((k) => [k, body[k]])));
+      await remember(Object.fromEntries(['hand', 'workbench', 'sound'].filter((k) => typeof body[k] === 'boolean').map((k) => [k, body[k]])));
       return {};
     },
     'POST /api/designs': async (body) => {
