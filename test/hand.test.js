@@ -12,6 +12,7 @@ import { asChecks } from '../extensions/3d-builder/viewer/checks.js';
 import { planGrip, Space } from '../extensions/3d-builder/viewer/grip.js';
 import { tryGrips } from '../extensions/3d-builder/viewer/gripping.js';
 import { FINGERS, Hand, SIZES, readHand } from '../extensions/3d-builder/viewer/hand.js';
+import { shadowArea } from '../extensions/3d-builder/viewer/shade.js';
 import { CLIPS, voices } from '../extensions/3d-builder/viewer/sound.js';
 
 const cad = { skip: findTools().freecad ? false : 'FreeCAD is not installed' };
@@ -201,6 +202,32 @@ test('a harder knock sounds louder and brighter, a heavier one deeper, and every
   assert.ok(light.clip === 'chip' && heavy.clip === 'thud' && light.rate > 1.4 * heavy.rate && heavy.gain > 1.5 * light.gain);
   const stuff = ['bench', 'plastic', 'solid', 'rubber', 'marble'];
   for (const a of stuff) for (const b of stuff.slice(1)) for (const { clip } of voices({ between: [a, b], speed: 1, mass: 50 })) assert.ok(fs.existsSync(new URL(`../extensions/3d-builder/viewer/sounds/${clip}-1.wav`, import.meta.url)), `${a} on ${b}`);
+});
+
+test('things keep their whole shadow wherever they go, and its edges stay steady', () => {
+  const sun = v(-1, 0.12, 1.25).normalize(), floor = v(), pixels = 2048;
+  for (const lean of [0, 20, 45]) for (const things of [[{ at: v(0, 0, 30), radius: 60 }], [{ at: v(620, -300, 30), radius: 60 }], [{ at: v(-200, 90, 380), radius: 60 }, { at: v(500, 200, 8), radius: 8 }, { at: v(-700, -350, 8), radius: 8 }]]) {
+    const up = v(0, 0, 1).applyAxisAngle(v(1, 0, 0), THREE.MathUtils.degToRad(lean)), { target, from, half, far } = shadowArea({ things, sun, up, floor, pixels });
+    const camera = new THREE.OrthographicCamera(-half, half, half, -half, 1, far);
+    camera.up.set(0, 0, 1);
+    camera.position.copy(from);
+    camera.lookAt(target);
+    camera.updateMatrixWorld(true);
+    const inside = (p, what) => { const q = p.clone().project(camera); assert.ok(Math.max(...q.toArray().map(Math.abs)) <= 1, `${what} is cut off, tilted ${lean}: ${q.toArray().map((n) => n.toFixed(2))}`); };
+    for (const { at, radius } of things) {
+      if (at.dot(up) < 0) continue;      // under the table
+      inside(at.clone().addScaledVector(sun, -at.dot(up) / sun.dot(up)), 'the shadow on the table');
+      for (const way of [v(1), v(0, 1), v(0, 0, 1), sun]) for (const s of [-radius, radius]) inside(at.clone().addScaledVector(way, s), 'the thing itself');
+    }
+  }
+  // Sliding along changes neither the size nor, by less than a whole pixel, the place.
+  let last = shadowArea({ things: [{ at: v(0, 0, 30), radius: 60 }], sun, up: v(0, 0, 1), floor, pixels });
+  const { half } = last, across = v(0, 0, 1).cross(sun).normalize();
+  for (let x = 1; x < 200; x += 1.7) {
+    const next = shadowArea({ things: [{ at: v(x, x / 3, 30), radius: 60 }], sun, up: v(0, 0, 1), floor, pixels, half }), moved = next.target.clone().sub(last.target).dot(across) / ((2 * half) / pixels);
+    assert.ok(next.half === half && Math.abs(moved - Math.round(moved)) < 1e-6);
+    last = next;
+  }
 });
 
 test('takes of the same knock sound alike, and plastic on plastic never thuds', () => {

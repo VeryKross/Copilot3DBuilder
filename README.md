@@ -22,7 +22,7 @@ It runs on your own PC inside the GitHub Copilot app. Models are built with Free
 
 **Pick it up:** a hand takes hold where you click, and shows whether your fingers fit. Here it's on the optional workbench.
 
-![A hand lifting a blue mug by its handle over a wooden bench, beside a panel saying four of four fingers fit and that it weighs 553 g](docs/images/hand.png)
+![A hand lifting a blue mug by its handle over a wooden bench, beside a panel saying four of four fingers fit and that it weighs 555 g](docs/images/hand.png)
 
 **Build it:** choose printer and filament, and see what one plate per color saves.
 

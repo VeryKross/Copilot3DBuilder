@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+import { shadowArea } from './shade.js';
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
@@ -37,6 +38,7 @@ export class Stage {
   explode = 0;
   joints = {};
   section = null;
+  blur = 4;                  // how soft shadows are, in pixels of the shadow picture
   onRender = () => {};
 
   constructor(canvas, { studio = false } = {}) {
@@ -60,7 +62,6 @@ export class Stage {
     this.sun = new THREE.DirectionalLight('#fff', 2.1);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
-    this.sun.shadow.radius = 4;
     this.scene.add(this.sun, this.sun.target);
 
     this.ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.22 }));
@@ -386,7 +387,26 @@ export class Stage {
     this.sun.position.copy(sphere.center).add(new THREE.Vector3(...(this.room ? [-1, 0.12, 1.25] : [-0.5, -0.65, 1.3])).normalize().multiplyScalar(r * 2));
     Object.assign(this.sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: r * 0.2, far: r * 5 });
     this.sun.shadow.camera.updateProjectionMatrix();
-    this.sun.shadow.normalBias = r * (this.room ? 0.004 : 0.0012);     // a lower sun grazes more surfaces
+    this.sun.shadow.normalBias = r * 0.004;     // any less and surfaces speckle
+    this.sun.shadow.radius = this.blur;
+    this.lights = { soft: (this.blur * 2 * r) / this.sun.shadow.mapSize.x, bias: this.sun.shadow.normalBias, half: r };
+    this.shaded = 0;
+  }
+
+  /** Keep whole shadows on things that move about. things: [{ at, radius }], in the world. light() goes back to the model where it was designed. */
+  shade(things) {
+    if (!things.length) return;
+    const { sun, root } = this, { camera, mapSize } = sun.shadow, up = new THREE.Vector3(0, 0, 1).transformDirection(root.matrixWorld);
+    const { target, from, half, far } = shadowArea({ things, sun: sun.position.clone().sub(sun.target.position).normalize(), up, floor: root.getWorldPosition(new THREE.Vector3()), pixels: mapSize.x, half: this.shaded });
+    sun.target.position.copy(target);
+    sun.position.copy(from);
+    Object.assign(camera, { left: -half, right: half, top: half, bottom: -half, near: 1, far });
+    camera.updateProjectionMatrix();
+    if (half === this.shaded) return;
+    this.shaded = half;
+    const { soft, bias, half: usual } = this.lights;
+    sun.shadow.radius = THREE.MathUtils.clamp((soft * mapSize.x) / (2 * half), 1.5, 8);      // equally soft at any size
+    sun.shadow.normalBias = bias * Math.max(1, half / usual);                                // it goes with the size of a pixel
   }
 
   makeGrid() {

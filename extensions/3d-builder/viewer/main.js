@@ -682,6 +682,20 @@ async function furnish() {
 }
 
 let tries = 0;
+/** Everything that casts a shadow, as spheres. */
+function casters() {
+  const { play, hand } = app, held = hand?.view?.group.visible && hand.view.mesh.castShadow, world = (v) => stage.root.localToWorld(v);
+  return [
+    ...[...stage.parts.values()].filter((p) => p.node.visible).map((p) => {
+      if (!p.geometry.boundingSphere) p.geometry.computeBoundingSphere();
+      const { center, radius } = p.geometry.boundingSphere;
+      return { at: center.clone().applyMatrix4(p.node.matrixWorld), radius };
+    }),
+    ...play.balls.map(({ mesh }) => ({ at: world(mesh.position.clone()), radius: mesh.geometry.parameters.radius })),
+    ...(held ? [{ at: world(new THREE.Vector3().setFromMatrixPosition(hand.view.group.matrix)), radius: hand.view.hand.reach }] : []),
+  ];
+}
+
 async function enterTry() {
   const mine = ++tries;
   app.missed = null;
@@ -698,6 +712,7 @@ async function enterTry() {
     run.advance((now - last) / 1000);
     app.hand?.frame(Math.min((now - last) / 1000, 0.05));
     last = now;
+    stage.shade(casters());
     stage.render();
     readings();
     requestAnimationFrame(frame);
@@ -715,6 +730,7 @@ function leaveTry() {
   app.play.dispose();
   app.play = null;
   stage.room?.leave();
+  stage.light();
   speaker.sleep();
   stage.root.rotation.set(0, 0, 0);
   stage.root.updateMatrixWorld(true);

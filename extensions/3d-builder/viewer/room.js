@@ -37,7 +37,7 @@ export class Room {
 
   enter() {
     const { stage } = this, { scene, sun } = stage;
-    this.was = { sun: sun.intensity, color: sun.color.clone(), blur: sun.shadow.radius, light: scene.environmentIntensity };
+    this.was = { sun: sun.intensity, color: sun.color.clone(), blur: stage.blur, light: scene.environmentIntensity };
     stage.room = this;
     scene.background = this.backdrop;
     scene.backgroundRotation.set(Math.PI / 2, TURN, 0);      // the picture has Y up, and everything here has Z up
@@ -45,7 +45,7 @@ export class Room {
     scene.environmentIntensity = 0.5;
     sun.intensity = 2.2;
     sun.color.set('#fff1dc');
-    sun.shadow.radius = 6;
+    stage.blur = 6;
     stage.root.add(this.bench);
     stage.grid.visible = stage.ground.visible = false;
     for (const p of stage.parts.values()) p.lines.visible = false;
@@ -71,7 +71,7 @@ export class Room {
     scene.environmentIntensity = was.light;
     Object.assign(sun, { intensity: was.sun });
     sun.color.copy(was.color);
-    sun.shadow.radius = was.blur;
+    stage.blur = was.blur;
     stage.grid.visible = stage.ground.visible = true;
     for (const p of stage.parts.values()) p.lines.visible = true;
     stage.light();

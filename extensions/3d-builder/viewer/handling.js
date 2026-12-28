@@ -27,12 +27,13 @@ export class Handling {
     this.away();
   }
 
-  away() { if (this.state === 'hover' || this.state === 'away') { this.state = 'away'; if (this.view) this.view.group.visible = false; } }
+  away() { this.over = false; if (this.state === 'hover' || this.state === 'away') { this.state = 'away'; if (this.view) this.view.group.visible = false; } }
 
   // ---------- following the pointer ----------
 
   /** Hold the open hand just in front of what's under the pointer, fingers away from the viewer. */
   hover(x, y) {
+    this.over = true;                  // the pointer is on the view, whatever the hand is busy with
     if (!this.view || !['away', 'hover'].includes(this.state)) return;
     const { stage } = this, hit = stage.pick(x, y), { ray } = stage.aim(x, y), root = stage.root;
     const point = hit?.point.clone() ?? ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1).transformDirection(root.matrixWorld), 0), new THREE.Vector3());
@@ -131,7 +132,7 @@ export class Handling {
       const t = (move.t += seconds / move.for);
       view.place(mix(move.from, move.to, ease(t)));
       view.towards(move.angles, OPEN, ease(t * 1.6));
-      if (t >= 1) { this.state = 'hover'; this.at = move.to; }
+      if (t >= 1) { this.state = 'hover'; this.at = move.to; if (this.over) view.ghost(true); else this.away(); }
     }
   }
 

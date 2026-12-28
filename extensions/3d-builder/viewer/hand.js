@@ -71,6 +71,7 @@ export class Hand {
     this.owner = this.owners();
     this.fill();
     this.measure();
+    this.reach = Math.sqrt(Array.from({ length: position.count }, (_, i) => position.getX(i) ** 2 + position.getY(i) ** 2 + position.getZ(i) ** 2).reduce((far, d) => Math.max(far, d), 0));     // from the middle knuckle, in mm
     this.table = Object.fromEntries(FINGERS.map((f) => [f, this.poses(f)]));
     this.table.thumb = this.poses('thumb');
   }
