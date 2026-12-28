@@ -21,13 +21,11 @@ The knocks in **Try it** are cut from recordings on [Freesound](https://freesoun
 
 | Files | Recording |
 |---|---|
-| `chip-1` | [Small Bottle Cap Dropped](https://freesound.org/s/674983/) by PixaPexelAudio |
+| `chip-1`, `chip-3` | [Small Bottle Cap Dropped](https://freesound.org/s/674983/) by PixaPexelAudio |
 | `chip-2` | [Falling plastic pipette](https://freesound.org/s/667203/) by MBPL |
-| `chip-3` | [plastic tile](https://freesound.org/s/350496/) by tris6970 |
-| `thud-1`, `thud-2` | [Plastic Thud 1](https://freesound.org/s/342539/) by sgrowe |
-| `thud-3` | [PlasticImpactA9](https://freesound.org/s/525099/) by jomse |
+| `thud-1`, `thud-2`, `thud-3` | [Plastic Thud 1](https://freesound.org/s/342539/) by sgrowe |
 | `clack-1` | [Small Wood Piece Sound](https://freesound.org/s/822567/) by qubodup |
-| `clack-2` | [Plastic Hit](https://freesound.org/s/866030/) by G.M_Isaac |
+| `clack-2` | [close gelbox4](https://freesound.org/s/11543/) by samplecat |
 | `clack-3` | [Opening and Closing Lid](https://freesound.org/s/680124/) by dinoroki |
 | `marble-1`, `marble-2` | [Marbles_Bouncing on wooden floor 1](https://freesound.org/s/628994/) by KaleidacousticsAudio |
 | `marble-3` | [marble drop](https://freesound.org/s/240313/) by D.S.G. |

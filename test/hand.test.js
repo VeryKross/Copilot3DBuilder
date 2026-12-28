@@ -12,7 +12,7 @@ import { asChecks } from '../extensions/3d-builder/viewer/checks.js';
 import { planGrip, Space } from '../extensions/3d-builder/viewer/grip.js';
 import { tryGrips } from '../extensions/3d-builder/viewer/gripping.js';
 import { FINGERS, Hand, SIZES, readHand } from '../extensions/3d-builder/viewer/hand.js';
-import { voices } from '../extensions/3d-builder/viewer/sound.js';
+import { CLIPS, voices } from '../extensions/3d-builder/viewer/sound.js';
 
 const cad = { skip: findTools().freecad ? false : 'FreeCAD is not installed' };
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), '3db-hand-')), v = (...a) => new THREE.Vector3(...a);
@@ -201,6 +201,30 @@ test('a harder knock sounds louder and brighter, a heavier one deeper, and every
   assert.ok(light.clip === 'chip' && heavy.clip === 'thud' && light.rate > 1.4 * heavy.rate && heavy.gain > 1.5 * light.gain);
   const stuff = ['bench', 'plastic', 'solid', 'rubber', 'marble'];
   for (const a of stuff) for (const b of stuff.slice(1)) for (const { clip } of voices({ between: [a, b], speed: 1, mass: 50 })) assert.ok(fs.existsSync(new URL(`../extensions/3d-builder/viewer/sounds/${clip}-1.wav`, import.meta.url)), `${a} on ${b}`);
+});
+
+test('takes of the same knock sound alike, and plastic on plastic never thuds', () => {
+  /** How bright a recording is (its average frequency, in Hz), how much of it is a low thud, and how many ms before its hit. */
+  const character = (name) => {
+    const file = fs.readFileSync(new URL(`../extensions/3d-builder/viewer/sounds/${name}.wav`, import.meta.url)), rate = file.readUInt32LE(24), sound = new Int16Array(new Uint8Array(file.subarray(44)).buffer);
+    let all = 0, low = 0, sum = 0;
+    for (let hz = 50; hz < 12000; hz += 50) {
+      let re = 0, im = 0;
+      sound.forEach((s, i) => { const turn = (2 * Math.PI * hz * i) / rate; re += s * Math.cos(turn); im += s * Math.sin(turn); });
+      const power = re * re + im * im;
+      all += power;
+      sum += power * hz;
+      if (hz < 500) low += power;
+    }
+    const size = sound.map(Math.abs), loudest = size.indexOf(Math.max(...size));
+    return { bright: sum / all, low: low / all, late: (loudest / rate) * 1000 };
+  };
+  for (const [kind, count] of Object.entries(CLIPS)) {
+    const takes = Array.from({ length: count }, (_, i) => character(`${kind}-${i + 1}`)), bright = takes.map((t) => t.bright);
+    assert.ok(Math.max(...bright) < 2 * Math.min(...bright), `${kind}: ${bright.map(Math.round).join(', ')} Hz`);
+    assert.ok(takes.every((t) => t.late < 10), `${kind} starts late: ${takes.map((t) => t.late.toFixed(0)).join(', ')} ms`);
+    if (kind === 'clack') assert.ok(takes.every((t) => t.low < 0.25), JSON.stringify(takes));
+  }
 });
 
 test('things pushed off the bench are put back as they started', cad, async () => {

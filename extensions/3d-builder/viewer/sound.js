@@ -1,5 +1,5 @@
 // What knocks sound like in Try it: recordings of plastic, wood and marbles, chosen and shaped by what hit what, how fast and how heavy it was.
-const CLIPS = { chip: 3, thud: 3, clack: 3, marble: 3, tick: 3, click: 1 };     // recordings of each kind
+export const CLIPS = { chip: 3, thud: 3, clack: 3, marble: 3, tick: 3, click: 1 };     // recordings of each kind, picked at random, so they have to sound alike
 const clamp = (v, low, high) => Math.min(Math.max(v, low), high);
 
 /** How to play a knock from the simulation: a list of { clip, gain, rate, cutoff }. Faster is louder and brighter, and heavier is deeper. */
