@@ -15,7 +15,7 @@ const REAL = 0.15;                    // mm; parts that overlap by more than thi
 const TRIM = 0.15;                    // mm that can be shaved off a piece instead of cutting it
 const SMALLEST = 1.2;                 // mm; a piece this small isn't cut again
 const MOST = 1500;                    // pieces for one part
-const PATIENCE = 600;                 // ms spent joining pieces back up, for the whole design
+const EFFORT = 250_000;               // lookups spent joining pieces back up, for the whole design: about a second. Not a time, or a busy computer would get other pieces
 const CORNERS = 24 * 3;               // a piece with more corners than this keeps only its outermost ones
 const ROUND = 16, BROAD = 5;          // the most corners for a flat side more than this many mm across
 const ROUGH = 2000;                   // triangles; more than this are only looked at roughly until the piece is settled
@@ -23,6 +23,7 @@ const FREED = 0.25;                   // share of a piece that a cut has to free
 const LOOK = 5;                       // mm between the places on a broad side where a piece is checked for hollows
 const FINE = 1500;                    // triangles; trying every way to cut more than this takes too long
 const TURN = 25;                      // ms between letting the page do other things
+let lookups = 0;                      // of the distance to a part, and of whether two pieces clash
 const O = { x: 0, y: 0, z: 0 }, Q = { x: 0, y: 0, z: 0, w: 1 };
 /** How far a piece may bulge out of a part this big, in mm, where nothing is near. */
 export const looseness = (size) => THREE.MathUtils.clamp(size * 0.025, 0.5, 3);
@@ -229,6 +230,7 @@ class Solid {
   }
   /** Distance from the part's surface to a point, less than zero inside it. Also gives the nearest spot on it. */
   away(p, spot = {}) {
+    lookups++;
     this.bvh.closestPointToPoint(p, spot);
     if (spot.distance < 1e-6) return 0;
     const [a, b, c] = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(this.pos, this.idx.getX(spot.faceIndex * 3 + k)));
@@ -260,6 +262,7 @@ function gap(a, b, at) {
 }
 /** How much closer two pieces are than they should be, in mm, and which way is into b. Null if they're fine, which is remembered. */
 function clash(a, b) {
+  lookups++;
   if (apart(a, b, KEEP) || a.clear?.has(b)) return null;
   const hit = meet(a, b);
   if (!hit) { (a.clear ??= new WeakSet()).add(b); (b.clear ??= new WeakSet()).add(a); }
@@ -288,7 +291,7 @@ async function merge(pieces, others, loose, budget, rest) {
   let left = budget;       // stopping early only leaves more pieces than needed
   while (todo.length && left > 0) {
     await rest();
-    const start = performance.now(), a = todo.pop();
+    const start = lookups, a = todo.pop();
     if (!live.has(a)) continue;
     const past = tried.get(a) ?? tried.set(a, new WeakSet()).get(a);
     const beside = [...live].filter((b) => b !== a && !past.has(b) && near(a, b)).sort((b, c) => span(a, b) - span(a, c));
@@ -301,7 +304,7 @@ async function merge(pieces, others, loose, budget, rest) {
       live.delete(a); live.delete(b); live.add(m); todo.push(m);
       break;
     }
-    left -= performance.now() - start;
+    left -= lookups - start;
   }
   return live;
 }
@@ -351,7 +354,7 @@ export async function standIns(parts, { free = () => false, rest = async () => {
     if (loser !== p) todo.push(p);
   }
   const all = [...pieces.values()].reduce((n, p) => n + p.size, 0), byPart = new Map();
-  for (const a of solids) if (!a.given) pieces.set(a, await merge(pieces.get(a), foes.get(a).flatMap((b) => [...pieces.get(b)]), a.loose, (PATIENCE * pieces.get(a).size) / all, rest));
+  for (const a of solids) if (!a.given) pieces.set(a, await merge(pieces.get(a), foes.get(a).flatMap((b) => [...pieces.get(b)]), a.loose, (EFFORT * pieces.get(a).size) / all, rest));
   for (const s of solids) {
     byPart.set(s.id, []);
     for (const p of pieces.get(s)) { await rest(); byPart.get(s.id).push(...sliced(p.points)); }

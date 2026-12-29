@@ -13,6 +13,7 @@ const LOST = -7.5;           // below this, something has reached the floor
 const KNOCK = 0.5;           // slowest knock worth hearing (0.05 m/s)
 const MANY = 200;            // more pieces than this, over the whole design, are put in groups,
 const GROUPS = 40;           // about this many
+const CROWD = 600;           // and with more than this, there's only time for half as many solver passes
 const NEAR = 0.0005;         // how close things count as touching (0.05 mm). Any more, and a close fit touches everywhere, which is slow
 const FAST = 0.004;          // unless they close by more than this in one step (0.4 mm),
 const AHEAD = 3;             // when they're looked for this many steps ahead. Rapier takes a step to notice anything new
@@ -99,7 +100,6 @@ export class Playground {
   carry = null;
   heard = null;              // called for each knock, as { between: [what, what], speed in m/s, mass in g, at in mm }
   knocks = new Map();
-  load = 0;                  // how much of real time the simulation takes up, so 1 is as slow as it can be without falling behind
   settling = 0.12 / DT;      // steps at the start, while everything finds its place, that aren't heard
 
   /** gone() says the user has left, so there's no point in finishing. Returns null then. */
@@ -113,7 +113,8 @@ export class Playground {
     const model = stage.data;
     this.world = new RAPIER.World({ x: 0, y: 0, z: -G });
     this.world.timestep = DT;
-    this.world.numSolverIterations = 8;
+    const pieces = [...stage.parts.values()].flatMap((p) => p.solids).reduce((n, { shape }) => n + (shape.shapes?.length ?? 1), 0);
+    this.world.numSolverIterations = pieces > CROWD ? 4 : 8;        // by what there is and not by the clock, so it's the same every time
     // Rapier's own settings suit things a meter across. Here they'd let parts sink half a millimeter into each other, and hang on to old contacts.
     const physics = this.world.integrationParameters;
     physics.lengthUnit = 10 * S;                        // 10 mm. Nothing can go faster than 400 of these a second, or 4 m/s, so it can't be much smaller
@@ -398,13 +399,10 @@ export class Playground {
     return 2 * far;       // Rapier looks half this far out from each side, and doesn't look again from a table that never moves
   }
 
-  /** Take one step. More solver passes keep things steadier, so do as many as there's time for. */
   step() {
-    const start = performance.now(), physics = this.world.integrationParameters;
+    const physics = this.world.integrationParameters;
     physics.normalizedPredictionDistance = this.reach() / physics.lengthUnit;
     this.listen();
-    this.load += ((performance.now() - start) / 1000 / DT - this.load) * 0.05;
-    if (this.load > 0.4) this.world.numSolverIterations = 4; else if (this.load < 0.15) this.world.numSolverIterations = 8;
   }
 
   /** Move everything on, listening for knocks: contacts that push much harder than whatever is just resting or being pressed there. */
