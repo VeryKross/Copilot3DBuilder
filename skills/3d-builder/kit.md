@@ -46,7 +46,7 @@ These are FreeCAD shapes, so anything in FreeCAD's `Part` module works too: `imp
 - `material`: PLA, PETG, ABS, ASA or TPU. Sets weight and strength.
 - `explode`: offset in mm when fully apart. It also sets how the part slides in during assembly: it comes apart from its neighbors the way their offsets differ. So move a pin with the panel it goes through, plus some more along its own hole.
 - `print_rot`: `((axis), degrees)` that turns it to its print position, such as `((1, 0, 0), 180)` for upside down.
-- `hulls`: optional list of simple convex shapes for physics. Worth giving for hollow parts; otherwise they're worked out from the mesh.
+- `hulls`: optional list of simple convex shapes for physics. Only for a part that's slow or wrong in **Try it**. Otherwise they're worked out to suit the parts around it, hollow or close-fitting. Each one must stay inside the part's real surface, or it pushes its neighbors away.
 - `make`: `"print"`, or `"buy"` for something ready-made that's worth showing, such as a bearing or a magnet.
 - `weight`: grams, for anything that isn't solid plastic. Give it for bought parts, such as `weight=385` for a full 12 oz can. Otherwise they're weighed as solid plastic, and **Try it** is misleading.
 
@@ -99,5 +99,5 @@ Each returns `[(name, shape, color), ...]`. `imported_parts(bodies, scale)` turn
 
 - **"separate pieces":** something only touches or misses. Overlap it.
 - **"command not done" from a fillet or chamfer:** the size is too big for the shortest edge nearby. Clamp it to the corner radius or wall.
-- **Parts overlap at rest:** the clearance is missing, or a cutter was applied to only one of the two parts.
+- **Parts overlap at rest:** the clearance is missing, or a cutter was applied to only one of the two parts. In **Try it** they push each other apart. An overlap of up to 0.15 mm counts as a snug fit there and holds still.
 - **Hinge collides part-way:** the corner nearest the pin needs to stay outside the knuckle's radius.

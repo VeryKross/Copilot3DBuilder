@@ -10,6 +10,7 @@ const files = {
   'three/build/three.core.js': 'three/three.core.js',
   'three/examples/jsm/controls/OrbitControls.js': 'three/addons/controls/OrbitControls.js',
   'three/examples/jsm/environments/RoomEnvironment.js': 'three/addons/environments/RoomEnvironment.js',
+  'three/examples/jsm/math/ConvexHull.js': 'three/addons/math/ConvexHull.js',
   'three/LICENSE': 'three/LICENSE',
   'three-mesh-bvh/build/index.module.js': 'bvh/index.module.js',
   'three-mesh-bvh/LICENSE': 'bvh/LICENSE',

@@ -139,7 +139,7 @@ function renderSide() {
     side.replaceChildren(slot('stress'), slot('comments'), sizesPanel(), slot('edits'), slot('parts'), slot('checks'));
     renderComments(); renderParts(); renderChecks(); renderTool();
   } else if (app.tab === 'try') {
-    fill(side, h('h2', {}, 'Live readings'), h('dl', { class: 'stats', id: 'readings' }), handPanel(),
+    fill(side, h('h2', {}, 'Live readings'), app.play ? h('dl', { class: 'stats', id: 'readings' }) : waiting('Getting the parts ready…'), app.play && handPanel(),
       h('p', {}, 'Printed parts are weighed as solid plastic. A real print has infill, so it will be lighter. Treat this as a preview, not proof.'));
   } else fill(side, buildPanel());
 }
@@ -287,7 +287,12 @@ async function enterTab(tab) {
   } else {
     stage.setSection(null);
     setTool('look', false);
-    if (tab === 'try') await enterTry();
+    if (tab === 'try') {
+      renderSide();          // getting ready can take a few seconds, and the page can be used meanwhile
+      renderTools();
+      await enterTry();
+      if (app.tab !== tab) return;
+    }
   }
   const ready = tab === 'build' && enterBuild(() => { if (app.tab === 'build') renderSide(); });
   renderSide();
@@ -330,7 +335,7 @@ function renderTools() {
         if (k === 'explode') stage.fit();
         renderTools();
       })));
-  } else if (app.tab === 'try') {
+  } else if (app.tab === 'try' && app.play) {
     const play = app.play, held = app.hand?.state === 'holding';
     bar.replaceChildren(
       held ? h('button', { class: 'primary', onclick: () => app.hand.letGo() }, 'Let go') : press('Hand', !!app.setup.hand, () => useHand(!app.setup.hand).catch(oops)),
@@ -375,7 +380,7 @@ function renderOptions() {
       const j = app.model.joints[i], unit = j.kind === 'revolute' ? '°' : ' mm';
       rows.push(slider(j.name || 'Joint', j.min, j.max, (j.max - j.min) / 180, stage.joints[i], (v) => `${num(v, 0)}${unit}`, (v) => { stage.joints[i] = v; stage.pose(); }));
     }
-  } else if (app.tab === 'try') {
+  } else if (app.tab === 'try' && app.play) {
     if (app.hand?.state === 'holding') rows.push(...[['away', 'Tip away'], ['side', 'Tip sideways']].map(([k, label]) => slider(label, -120, 120, 1, app.hand.tip[k], (v) => `${v}°`, (v) => app.hand.turn(k, v))));
     else rows.push(slider('Tilt table', 0, 45, 1, app.tilt || 0, (v) => `${v}°`, setTilt));
   }
@@ -707,8 +712,9 @@ async function enterTry() {
   app.tilt = 0;
   stage.explode = 0;
   app.toggles.delete('explode');
-  const play = await Playground.create(stage);
-  if (mine !== tries) return play.dispose();     // they've already gone elsewhere, or started again
+  working('Getting the parts ready…', 300);
+  const play = await Playground.create(stage, () => mine !== tries).finally(() => { if (mine === tries) working(); });
+  if (mine !== tries) return play?.dispose();     // they've already gone elsewhere, or started again
   app.play = play;
   let last = performance.now();
   const run = app.play;
@@ -729,6 +735,7 @@ async function enterTry() {
 }
 function leaveTry() {
   tries++;
+  if (!app.play) working();        // it may still be getting ready
   if (!app.play) return;
   app.hand?.dispose();
   app.hand = null;

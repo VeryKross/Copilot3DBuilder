@@ -40,7 +40,7 @@ It runs on your own PC inside the GitHub Copilot app. Models are built with Free
 
 - **Design:** Copilot writes models with named sizes you can drag. Measure, slice through, pull apart, edit by hand, or click a spot and leave a note for Copilot to act on.
 - **Import:** drop in a STEP, STL, 3MF, OBJ, SVG or DXF file.
-- **Test:** see a stress heat map, or try it with simulated physics: open the lid, drop in marbles, tilt the table. Or [pick it up](#try-it-in-your-hand) with a simulated hand to check a handle before you print it.
+- **Test:** see a stress heat map, or try it with simulated physics: open the lid, drop in marbles, tilt the table. Close fits behave as designed, so a pin with 0.2 mm around it sits still in its hole. Or [pick it up](#try-it-in-your-hand) with a simulated hand to check a handle before you print it.
 - **Print:** choose from the printers and filaments in your own Bambu Studio or OrcaSlicer. Multicolor designs get **one plate per color** by default, so the printer never stops to swap filament. For the example box on a Bambu Lab P1P that means 1 h 36 min and 56 g, instead of 4 h 11 min and 99 g on a single plate. Have a multi-tool printer? Choose **All together**.
 - **Assemble:** follow animated assembly steps.
 - **Publish:** make a folder with listing text, pictures, a turning GIF, print files, and assembly instructions as a movie and a PDF, [ready to upload](#share-your-model) to MakerWorld, Printables, Thangs and others.

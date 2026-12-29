@@ -1,5 +1,6 @@
 import RAPIER from 'rapier';
 import { THREE, floats } from './stage.js';
+import { pauses, standIns } from './standins.js';
 
 const S = 0.01;              // simulate with 1 unit = 100 mm, where the solver behaves best
 const G = 98.1;              // gravity in those units
@@ -10,10 +11,84 @@ const PACE = 14, SPIN = 5;   // how fast a hand moves (1.4 m/s) and turns (radia
 const STEEL = 7.85e-3;       // g/mm³
 const LOST = -7.5;           // below this, something has reached the floor
 const KNOCK = 0.5;           // slowest knock worth hearing (0.05 m/s)
+const MANY = 200;            // more pieces than this, over the whole design, are put in groups,
+const GROUPS = 40;           // about this many
+const NEAR = 0.0005;         // how close things count as touching (0.05 mm). Any more, and a close fit touches everywhere, which is slow
+const FAST = 0.004;          // unless they close by more than this in one step (0.4 mm),
+const AHEAD = 3;             // when they're looked for this many steps ahead. Rapier takes a step to notice anything new
 const SPREAD = 4;            // steps over which one knock is felt
 let started;
 
 const vec = (a) => ({ x: a[0] * S, y: a[1] * S, z: a[2] * S });
+/** A rotation as a matrix, and an amount for each of its axes as one in the world. */
+const turned = (q) => new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(q));
+const along = (frame, { x, y, z }) => frame.clone().multiply(new THREE.Matrix3().set(x, 0, 0, 0, y, 0, 0, 0, z)).multiply(frame.clone().transpose());
+/** How much a push on the end of an arm resists turning, for each kg of it. */
+const sway = ({ x, y, z }) => new THREE.Matrix3().set(y * y + z * z, -x * y, -x * z, -x * y, x * x + z * z, -y * z, -x * z, -y * z, x * x + y * y);
+const add = (a, b, times = 1) => { const out = a.clone(); b.elements.forEach((v, i) => { out.elements[i] += v * times; }); return out; };
+
+/** Which body each part belongs to: parts locked together by fixed joints share one. */
+function bodyOf(model) {
+  const owner = new Map(model.parts.map((p) => [p.id, p.id]));
+  const find = (id) => { while (owner.get(id) !== id) id = owner.get(id); return id; };
+  for (const j of model.joints) if (j.kind === 'fixed') owner.set(find(j.b), find(j.a));
+  return find;
+}
+const hull = (points) => RAPIER.ColliderDesc.convexHull(Float32Array.from(points, (v) => v * S));
+/** The shapes that came with a part, each a list of points. */
+const given = (part) => part.hulls.map((h) => floats(h)).filter((h) => hull(h)).map((h) => Array.from({ length: h.length / 3 }, (_, k) => [...h.subarray(k * 3, k * 3 + 3)]));
+
+/**
+ * Work out simple shapes that stand in for each part, and keep them with it. All together, as they depend on what's beside them.
+ * Returns whether they're ready: not if the user left in the meantime.
+ */
+async function fit(stage, gone) {
+  const { data: model } = stage, views = model.parts.map((p) => stage.parts.get(p.id)), find = bodyOf(model);
+  if (views.every((v) => v.solids)) return true;
+  const joined = new Set(model.joints.filter((j) => j.kind !== 'fixed').flatMap((j) => [`${find(j.a)}|${find(j.b)}`, `${find(j.b)}|${find(j.a)}`]));
+  const rest = pauses(gone), shapes = [];
+  try {
+    const made = await standIns(model.parts.map((p, i) => {
+      const { geometry } = views[i];
+      if (!geometry.boundsTree) geometry.computeBoundsTree({ indirect: true });
+      return { id: p.id, geometry, body: find(p.id), hulls: given(p) };
+    }), { free: (a, b) => joined.has(`${a}|${b}`), rest });
+    for (const p of model.parts) {
+      const all = [];
+      for (const points of made.get(p.id)) { await rest(); all.push(hull(points.flat())); }
+      shapes.push(all.filter(Boolean));
+    }
+  } catch (e) { if (e !== gone) throw e; }
+  if (gone()) return false;
+  const total = shapes.reduce((n, s) => n + s.length, 0), most = total > MANY ? Math.ceil(total / GROUPS) : 1;
+  shapes.forEach((all, i) => { views[i].solids = all.length ? grouped(all, most) : [simplify(views[i].geometry)]; });
+  return true;
+}
+/**
+ * Hundreds of separate shapes can't keep up with real time, so put neighbors together, at most this many to a group. Rapier only minds a few of
+ * the places where two groups touch, which is what makes it quicker. With a whole part in one group, a can falls through the floor of its mug.
+ */
+function grouped(shapes, most) {
+  const still = { x: 0, y: 0, z: 0 }, level = { x: 0, y: 0, z: 0, w: 1 }, out = [];
+  const split = (list) => {
+    if (list.length <= most) { out.push(list.length > 1 ? RAPIER.ColliderDesc.compound(list.map((l) => l.shape), list.map(() => still), list.map(() => level)) : list[0].desc); return; }
+    const box = new THREE.Box3().setFromPoints(list.map((l) => l.middle)), size = box.getSize(new THREE.Vector3()).toArray(), axis = size.indexOf(Math.max(...size)), half = Math.ceil(list.length / 2);
+    list.sort((p, q) => p.middle.getComponent(axis) - q.middle.getComponent(axis));
+    split(list.slice(0, half));
+    split(list.slice(half));
+  };
+  split(shapes.map((desc) => {
+    const { vertices: v } = desc.shape, middle = new THREE.Vector3();
+    for (let i = 0; i < v.length; i += 3) middle.add(new THREE.Vector3(v[i], v[i + 1], v[i + 2]));
+    return { desc, shape: desc.shape, middle: middle.divideScalar(v.length / 3) };
+  }));
+  return out;
+}
+/** One rough shape for a part that can't be cut into pieces, such as an open mesh. */
+function simplify(g) {
+  const pos = Float32Array.from(g.getAttribute('position').array, (v) => v * S);
+  return RAPIER.ColliderDesc.convexDecomposition(pos, Uint32Array.from(g.index.array)) || RAPIER.ColliderDesc.convexHull(pos);
+}
 
 export class Playground {
   bodies = new Map();
@@ -24,11 +99,13 @@ export class Playground {
   carry = null;
   heard = null;              // called for each knock, as { between: [what, what], speed in m/s, mass in g, at in mm }
   knocks = new Map();
+  load = 0;                  // how much of real time the simulation takes up, so 1 is as slow as it can be without falling behind
   settling = 0.12 / DT;      // steps at the start, while everything finds its place, that aren't heard
 
-  static async create(stage) {
+  /** gone() says the user has left, so there's no point in finishing. Returns null then. */
+  static async create(stage, gone = () => false) {
     await (started ??= RAPIER.init());
-    return new Playground(stage);
+    return (await fit(stage, gone)) ? new Playground(stage) : null;
   }
 
   constructor(stage) {
@@ -37,14 +114,15 @@ export class Playground {
     this.world = new RAPIER.World({ x: 0, y: 0, z: -G });
     this.world.timestep = DT;
     this.world.numSolverIterations = 8;
+    // Rapier's own settings suit things a meter across. Here they'd let parts sink half a millimeter into each other, and hang on to old contacts.
+    const physics = this.world.integrationParameters;
+    physics.lengthUnit = 10 * S;                        // 10 mm. Nothing can go faster than 400 of these a second, or 4 m/s, so it can't be much smaller
+    physics.normalizedAllowedLinearError = 0.002;
+    physics.contact_natural_frequency = 120;            // Hz; stiff enough that a part wedged between two slopes doesn't sag into them
     this.events = new RAPIER.EventQueue(true);
     this.setTable();
 
-    // Parts locked together by fixed joints share one body.
-    const owner = new Map(model.parts.map((p) => [p.id, p.id]));
-    const find = (id) => { while (owner.get(id) !== id) id = owner.get(id); return id; };
-    for (const j of model.joints) if (j.kind === 'fixed') owner.set(find(j.b), find(j.a));
-
+    const find = bodyOf(model);
     this.floor = Math.min(...model.parts.map((p) => p.bbox[0][2]));
     this.partBody = new Map();
     for (const part of model.parts) {
@@ -52,13 +130,14 @@ export class Playground {
       if (!this.bodies.has(key)) {
         const rb = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0, (-this.floor + 0.2) * S)
           .setLinearDamping(0.05).setAngularDamping(0.15));
-        this.bodies.set(key, { rb, parts: [] });
+        this.bodies.set(key, { rb, parts: [], box: new THREE.Box3() });
       }
       const body = this.bodies.get(key);
       body.parts.push(part.id);
+      for (const c of part.bbox) body.box.expandByPoint(new THREE.Vector3(...c).multiplyScalar(S));
       this.partBody.set(part.id, body);
       const { mass, com, inertia, frame } = part.physics;
-      this.shapes(part).forEach((desc, i) => {
+      stage.parts.get(part.id).solids.forEach((desc, i) => {
         desc.setFriction(0.45).setRestitution(0.12).setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(0);
         if (i === 0) {
           desc.setMassProperties(mass, vec(com), { x: inertia[0] * S * S, y: inertia[1] * S * S, z: inertia[2] * S * S },
@@ -109,19 +188,6 @@ export class Playground {
       rb.setLinvel({ x: 0, y: 0, z: 0 }, true);
       rb.setAngvel({ x: 0, y: 0, z: 0 }, true);
     }
-  }
-
-  /** Simple shapes that stand in for a part. Worked out once, as a detailed part can take seconds. */
-  shapes(part) {
-    const view = this.stage.parts.get(part.id);
-    return (view.solids ??= this.simplify(part, view.geometry));
-  }
-  simplify(part, g) {
-    const hulls = part.hulls.map((h) => RAPIER.ColliderDesc.convexHull(floats(h).map((v) => v * S))).filter(Boolean);
-    if (hulls.length) return hulls;
-    const pos = Float32Array.from(g.getAttribute('position').array, (v) => v * S);
-    const auto = RAPIER.ColliderDesc.convexDecomposition(pos, Uint32Array.from(g.index.array)) || RAPIER.ColliderDesc.convexHull(pos);
-    return [auto];
   }
 
   relax(j) { j.joint.configureMotorVelocity(0, j.heft * j.spec.friction * 25); }
@@ -250,27 +316,33 @@ export class Playground {
     return rests;
   }
 
-  /** One step of moving what's held towards where the hand wants it. A stiff spring, worked out so it can't overshoot. */
+  /**
+   * One step of moving what's held towards where the hand wants it: a stiff spring for its place, and one for its turn.
+   * A hand on a handle is off to the side, so pulling also turns the thing and turning also moves it. Both are worked out together,
+   * from how it will be moving after this step rather than before, or the hand would shake anything light.
+   */
   bear() {
     const h = this.carry, { rb } = h.body, m = rb.mass(), q = new THREE.Quaternion().copy(rb.rotation()), v = (o) => new THREE.Vector3().copy(o);
     h.aim.add(h.goal.clone().sub(h.aim).clampLength(0, (PACE / S) * DT));
     h.turning.rotateTowards(h.turn, SPIN * DT);
-    const p = h.local.clone().applyQuaternion(q).multiplyScalar(S).add(rb.translation()), spin = v(rb.angvel()), speed = spin.clone().cross(p.clone().sub(rb.worldCom())).add(rb.linvel());
-    const off = h.aim.clone().multiplyScalar(S).sub(p), k = HOLD * HOLD, c = 2 * HOLD;
+    const p = h.local.clone().applyQuaternion(q).multiplyScalar(S).add(rb.translation()), arm = p.clone().sub(rb.worldCom()), speed = v(rb.linvel()), spin = v(rb.angvel());
+    const off = h.aim.clone().multiplyScalar(S).sub(p), k = HOLD * HOLD, damp = 2 * HOLD + k * DT;
     h.slack.addScaledVector(off, DT * 8).clampLength(0, 0.25);      // take up the sag, as an arm does
-    const boost = h.heft / m, soft = 1 + DT * boost * (c + k * DT);
-    const push = off.add(h.slack).multiplyScalar(k).addScaledVector(speed, -(c + k * DT)).multiplyScalar(h.heft / soft).clampLength(0, h.heft * G * 20);
-    rb.applyImpulseAtPoint(push.clone().multiplyScalar(DT), p, true);
-    // The same for turning, about each of the body's own axes.
     const left = h.turning.clone().multiply(q.clone().invert());
     if (left.w < 0) left.set(-left.x, -left.y, -left.z, -left.w);
     const angle = 2 * Math.acos(Math.min(left.w, 1)), err = new THREE.Vector3(left.x, left.y, left.z).setLength(1).multiplyScalar(angle < 1e-5 ? 0 : angle);
     if (!Number.isFinite(err.x)) err.set(0, 0, 0);
     h.twist.addScaledVector(err, DT * 8).clampLength(0, 0.3);
-    const frame = q.clone().multiply(new THREE.Quaternion().copy(rb.principalInertiaLocalFrame())), back = frame.clone().invert(), own = v(rb.principalInertia()), reach = p.distanceToSquared(v(rb.worldCom())) * m;
-    const turn = err.add(h.twist).multiplyScalar(k).addScaledVector(spin, -(c + k * DT)).applyQuaternion(back);
-    for (const a of ['x', 'y', 'z']) { const want = (own[a] + reach) * boost, ratio = want / Math.max(own[a], 1e-9); turn[a] *= want / (1 + DT * ratio * (c + k * DT)); }
-    turn.applyQuaternion(frame).clampLength(0, h.heft * G * 10);
+
+    // How hard each spring is: enough for everything that may be riding along, about each of the body's own axes.
+    const frame = turned(q.clone().multiply(new THREE.Quaternion().copy(rb.principalInertiaLocalFrame()))), own = v(rb.principalInertia()), stiff = own.clone().addScalar(arm.lengthSq() * m).multiplyScalar(h.heft / m);
+    const inertia = along(frame, own), grip = along(frame, stiff), pull = off.add(h.slack).multiplyScalar(DT * h.heft * k), drag = DT * h.heft * damp, twist = err.add(h.twist).applyMatrix3(grip).multiplyScalar(DT * k);
+    const share = m / (m + drag), sum = add(add(inertia, grip, DT * damp), sway(arm), drag * share);
+    const spins = spin.clone().applyMatrix3(inertia).add(twist).add(arm.clone().cross(pull.clone().addScaledVector(speed, -drag).multiplyScalar(share))).applyMatrix3(sum.invert());
+    const moves = speed.clone().multiplyScalar(m).add(pull).addScaledVector(spins.clone().cross(arm), -drag).divideScalar(m + drag);
+
+    const push = pull.addScaledVector(moves.add(spins.clone().cross(arm)), -drag).divideScalar(DT).clampLength(0, h.heft * G * 20), turn = twist.addScaledVector(spins.applyMatrix3(grip), -DT * damp).divideScalar(DT).clampLength(0, h.heft * G * 10);
+    rb.applyImpulseAtPoint(push.clone().multiplyScalar(DT), p, true);
     rb.applyTorqueImpulse(turn.clone().multiplyScalar(DT), true);
     h.pull.lerp(push, DT * 6);
     h.strain.lerp(turn, DT * 6);
@@ -302,8 +374,41 @@ export class Playground {
     return at(one).distanceTo(at(two)) + spin(one).distanceTo(spin(two)) * Math.sqrt((2 * Math.max(i.x, i.y, i.z)) / light.rb.mass());
   }
 
-  /** Take one step, listening for knocks: contacts that push much harder than whatever is just resting or being pressed there. */
+  /**
+   * How close to count as touching in this step. Rapier has to know of every corner that's about to land, or a flat base lands on
+   * whichever it finds first and is thrown over. Things that travel together don't matter, however fast they go.
+   */
+  reach() {
+    const all = [...this.bodies.values()].map(({ rb, box }) => {
+      const q = rb.rotation(), turn = turned(new THREE.Quaternion(q.x, q.y, q.z, q.w)), e = turn.elements, v = (o) => new THREE.Vector3(o.x, o.y, o.z), half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+      const mid = box.getCenter(new THREE.Vector3()).applyMatrix3(turn).add(rb.translation()), spin = v(rb.angvel());
+      return { mid, spin, size: half.length(), speed: v(rb.linvel()).add(spin.clone().cross(mid.clone().sub(rb.worldCom()))), half: [0, 1, 2].map((k) => Math.abs(e[k]) * half.x + Math.abs(e[k + 3]) * half.y + Math.abs(e[k + 6]) * half.z) };
+    });
+    let far = NEAR / 2;
+    const speed = new THREE.Vector3(), arm = new THREE.Vector3();
+    all.forEach((a, i) => {
+      const drop = (Math.hypot(a.spin.x, a.spin.y) * a.size - a.speed.z) * DT;
+      if (drop > FAST && a.mid.z - a.half[2] < AHEAD * drop) far = Math.max(far, drop);
+      for (const b of all.slice(i + 1)) {
+        const [small, big] = a.size < b.size ? [a, b] : [b, a], off = arm.copy(small.mid).sub(big.mid).toArray();
+        const travel = (speed.copy(big.spin).cross(arm).add(big.speed).distanceTo(small.speed) + small.spin.distanceTo(big.spin) * small.size) * DT;
+        if (travel > FAST && off.every((d, k) => Math.abs(d) - a.half[k] - b.half[k] < AHEAD * travel)) far = Math.max(far, travel);
+      }
+    });
+    return 2 * far;       // Rapier looks half this far out from each side, and doesn't look again from a table that never moves
+  }
+
+  /** Take one step. More solver passes keep things steadier, so do as many as there's time for. */
   step() {
+    const start = performance.now(), physics = this.world.integrationParameters;
+    physics.normalizedPredictionDistance = this.reach() / physics.lengthUnit;
+    this.listen();
+    this.load += ((performance.now() - start) / 1000 / DT - this.load) * 0.05;
+    if (this.load > 0.4) this.world.numSolverIterations = 4; else if (this.load < 0.15) this.world.numSolverIterations = 8;
+  }
+
+  /** Move everything on, listening for knocks: contacts that push much harder than whatever is just resting or being pressed there. */
+  listen() {
     if (!this.heard || this.settling-- > 0) { this.before = null; this.world.step(); return; }
     this.before ??= this.motions();       // from the end of the last step, before any hand has pulled on it
     const rates = this.joints.map((j) => this.rate(j));

@@ -124,6 +124,18 @@ test('a held mug lifts level with its can, feels the right weight, and can be se
 const handOf = (() => { const made = {}; return async (side, size) => (made[side + size] ??= new Hand(files[side], side, size)); })();
 const tried = ({ data, parts }, grips, more) => tryGrips({ model: data, parts, handOf, grips, ...more });
 
+test('something light is held without shaking', cad, async () => {
+  const empty = await model('empty', mug(92, 32).replace(/,\n +Part\("can".*\]\)/, '])')), { play } = await onTable(empty), body = play.partBody.get('mug');
+  const hand = new Hand(files.right, 'right', 'average'), grip = await grab(empty, hand, v(300, -250, 120), v(82, 0, 57));
+  for (let i = 0; i < 240; i++) play.step();
+  play.hold(body, play.placeOf(body).invert().multiply(grip.matrix), hand.rods(grip.angles), grip.centre);
+  play.carry.goal.z += 50;
+  let fastest = 0;
+  for (let i = 0; i < 480; i++) { play.advance(1 / 240); const { x, y, z } = body.rb.angvel(); fastest = Math.max(fastest, Math.hypot(x, y, z)); }
+  assert.ok(fastest < 3 && play.placeOf(body).elements[14] > 45, `it turned at up to ${fastest.toFixed(1)} radians a second`);
+  play.dispose();
+});
+
 test('a hand test gives the same answer wherever along the handle it starts, and it matches the real opening', cad, async () => {
   const short = await model('steady', mug(56, 32)), answers = [];
   for (const z of [42, 49, 57, 62, 71]) answers.push(...(await tried(short, [{ name: 'Handle', part: 'mug', at: [76, 0, z] }], { sizes: ['average'] }))[0].hands);
@@ -177,7 +189,7 @@ test('drops, marbles and closing lids are heard, and standing, holding and lifti
   const [first, ...rest] = heard().filter((k) => between(k) === 'bench marble');
   assert.ok(first.speed > 1 && rest.every((k) => k.speed < first.speed / 2), 'each bounce is softer');
   play.dropBall();
-  play.balls[1].rb.setTranslation({ x: 0, y: -3, z: 0.3 }, true);
+  play.balls[1].rb.setTranslation({ x: 0, y: -3.6, z: 0.3 }, true);      // clear of the first one
   for (let i = 0; i < 200 && ![...play.knocks.values()].some((k) => k.left); i++) play.advance(1 / 240);
   assert.ok([...play.knocks.values()].some((k) => k.left), 'it has just landed');
   play.removeBall(play.balls.pop());
