@@ -85,7 +85,9 @@ Steps are played in the canvas and become the assembly movie and PDF, so write t
 
 ## Imported files
 
-Files the user drops on the canvas are saved in `source/` inside the design folder.
+Files the user drops on the canvas are saved in `source/` inside the design folder. Keep everything a design reads in there: each saved version keeps its own copy of that folder, and nothing else outside `design.py`. Use `save_version` before replacing a file in it.
+
+The user goes back to a version by choosing it from the version menu in the canvas, then **Restore this version**. Don't copy a version's files by hand. In `get_design`, `filesNotSaved` marks a version from before 3D Builder 0.12 whose imported files have been replaced since. Those are gone, so say so rather than offering that version as it was.
 
 | Helper | Reads |
 |---|---|

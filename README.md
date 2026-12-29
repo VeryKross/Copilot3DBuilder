@@ -40,6 +40,7 @@ It runs on your own PC inside the GitHub Copilot app. Models are built with Free
 
 - **Design:** Copilot writes models with named sizes you can drag. Measure, slice through, pull apart, edit by hand, or click a spot and leave a note for Copilot to act on.
 - **Import:** drop in a STEP, STL, 3MF, OBJ, SVG or DXF file.
+- **Go back:** choose any saved version from the version menu to look at it, then restore it. Its sizes, hand edits and imported files all come back, and anything you hadn't saved is saved first.
 - **Test:** see a stress heat map, or try it with simulated physics: open the lid, drop in marbles, tilt the table. Close fits behave as designed, so a pin with 0.2 mm around it sits still in its hole. Or [pick it up](#try-it-in-your-hand) with a simulated hand to check a handle before you print it.
 - **Print:** choose from the printers and filaments in your own Bambu Studio or OrcaSlicer. Multicolor designs get **one plate per color** by default, so the printer never stops to swap filament. For the example box on a Bambu Lab P1P that means 1 h 36 min and 56 g, instead of 4 h 11 min and 99 g on a single plate. Have a multi-tool printer? Choose **All together**.
 - **Assemble:** follow animated assembly steps.
@@ -172,6 +173,7 @@ Two things to know before you upload:
 | Your slicer is somewhere unusual | Set `BAMBU_STUDIO` or `ORCA_SLICER` to the full path of its `.exe`. Portable copies of OrcaSlicer work too. |
 | No assembly movie | Install FFmpeg, then make the kit again. If it's somewhere unusual, set `FFMPEG` to the full path of `ffmpeg.exe`. On a PC without a graphics card it can take five minutes or more, so you may want to leave it out. |
 | "Could not launch" or "denied" the first time | Copilot needs your approval to start the extension. Approve it, then ask Copilot to "reload extensions", or start a new session. |
+| A version says "Without its imported files" | It was saved before 3D Builder 0.12, when versions didn't keep files you had imported, and those files have been replaced since. You can still restore the rest of it. Versions you save now keep everything. |
 | An update didn't change anything | Sessions that were already open keep running the old version. Ask Copilot to "reload extensions" and open 3D Builder again, or start a new session. The design menu shows which version is running. |
 | The canvas isn't offered | Start a new session, and check that `copilot plugin list` shows `3d-builder` without `[disabled]`. |
 | A size "doesn't work for this shape" | That combination isn't possible, such as a corner rounder than the wall allows. Ask Copilot to extend the range. |

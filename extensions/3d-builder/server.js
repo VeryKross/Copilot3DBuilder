@@ -15,6 +15,7 @@ import { HiddenPage } from './hidden.js';
 import { startMovie } from './movie.js';
 import { AI_NOTE, SITES, added, checklist, cleanWords, listing, summaryOf, supportsLine, todo } from './publish.js';
 import { needs } from './viewer/needs.js';
+import { filesIn, hasFiles, keepFiles, lastChange, putBack, readsFiles, sameFiles } from './versions.js';
 
 const ROOT = import.meta.dirname;
 const EXAMPLES = path.join(ROOT, 'examples');
@@ -162,46 +163,70 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
   const editsOf = (dir) => readJson(path.join(dir, 'edits.json'), []);
   const notesOf = (dir) => readJson(path.join(dir, 'comments.json'), []);
 
-  /** What the engine needs to build a design, or one of its saved versions. Imported files stay in the design folder. */
+  /** What the engine needs to build a design, or one of its saved versions. */
   async function source(id, v) {
     const dir = designDir(id);
     if (!v) return { source: path.join(dir, 'design.py'), values: await valuesOf(dir), edits: await editsOf(dir) };
-    const from = versionDir(dir, v);
-    const temp = path.join(dir, `.v${v}.py`);
+    const from = versionDir(dir, v), { files, filesNotSaved } = await versionOf(dir, v), rest = { values: await valuesOf(from), edits: await editsOf(from) };
+    if (files && !filesNotSaved && Object.keys(files).length) return { source: path.join(from, 'design.py'), ...rest };
+    const temp = path.join(dir, `.v${v}.py`);      // beside the design's own files, which are the best there is
     await fsp.copyFile(path.join(from, 'design.py'), temp);
-    return { source: temp, values: await valuesOf(from), edits: await editsOf(from) };
+    return { source: temp, ...rest };
   }
 
+  /** Newest first. filesNotSaved marks those that need imported files they don't have, as they were saved before versions kept any. */
   async function versionsOf(dir) {
     const names = await fsp.readdir(path.join(dir, 'versions')).catch(() => []);
-    const metas = await Promise.all(names.filter((n) => /^v\d+$/.test(n)).map((n) => readJson(path.join(dir, 'versions', n, 'meta.json'), null)));
+    const metas = await Promise.all(names.filter((n) => /^v\d+$/.test(n)).map(async (n) => {
+      const vdir = path.join(dir, 'versions', n), meta = await readJson(path.join(vdir, 'meta.json'), null);
+      const whole = !meta || (meta.files ? await hasFiles(vdir, meta.files) : !readsFiles(await fsp.readFile(path.join(vdir, 'design.py'), 'utf8')));
+      return meta && { ...meta, dir: vdir, ...(!whole && { filesNotSaved: true }) };
+    }));
     return metas.filter(Boolean).sort((a, b) => b.v - a.v);
   }
+  const versionOf = async (dir, v) => (await versionsOf(dir)).find((m) => m.v === Number(v)) ?? {};
+  const listed = ({ files, dir, ...meta }) => meta;
 
-  /** Everything that shapes a design, to tell whether two states of it are the same. */
+  /** Older versions didn't keep imported files. Where the files haven't changed since, they're still the right ones, so keep them now. */
+  async function completeVersions(dir) {
+    const versions = await versionsOf(dir), missing = versions.filter((m) => m.filesNotSaved && !m.files).reverse();
+    if (!missing.length) return;
+    const changed = await lastChange(dir), whole = versions.filter((m) => m.files && !m.filesNotSaved);
+    for (const meta of missing) {
+      if (changed > Date.parse(meta.at)) continue;
+      const { dir: vdir, filesNotSaved, ...rest } = meta, files = await keepFiles(dir, vdir, whole);
+      await writeJson(path.join(vdir, 'meta.json'), { ...rest, files });
+      whole.push({ dir: vdir, files });
+    }
+  }
+
+  /** Everything that shapes a design besides its imported files, to tell whether two states of it are the same. */
   const fingerprint = async (d) => JSON.stringify([(await fsp.readFile(path.join(d, 'design.py'), 'utf8')).replaceAll('\r\n', '\n'),
     Object.entries(await valuesOf(d)).sort(), await editsOf(d)]);
 
   async function isDirty(dir, latest) {
-    return !latest || (await fingerprint(dir)) !== (await fingerprint(path.join(dir, 'versions', `v${latest.v}`)));
+    if (!latest || latest.filesNotSaved || (await fingerprint(dir)) !== (await fingerprint(latest.dir))) return true;
+    return !!latest.files && !sameFiles(await filesIn(dir), latest.files);
   }
 
   async function saveVersion(dir, note) {
-    const v = ((await versionsOf(dir))[0]?.v || 0) + 1;
+    await completeVersions(dir);
+    const earlier = await versionsOf(dir), v = (earlier[0]?.v || 0) + 1;
     const vdir = path.join(dir, 'versions', `v${v}`);
     await fsp.mkdir(vdir, { recursive: true });
     await fsp.copyFile(path.join(dir, 'design.py'), path.join(vdir, 'design.py'));
     await writeJson(path.join(vdir, 'params.json'), await valuesOf(dir));
     await writeJson(path.join(vdir, 'edits.json'), await editsOf(dir));
-    const meta = { v, note: String(note || '').slice(0, 300), at: new Date().toISOString() };
+    const files = await keepFiles(dir, vdir, earlier.filter((m) => m.files && !m.filesNotSaved));
+    const meta = { v, note: String(note || '').slice(0, 300), at: new Date().toISOString(), files };
     await writeJson(path.join(vdir, 'meta.json'), meta);
-    return meta;
+    return listed(meta);
   }
 
   async function state(id) {
     const dir = designDir(id);
     const versions = await versionsOf(dir);
-    return { id, folder: dir, versions, dirty: await isDirty(dir, versions[0]), comments: await notesOf(dir), edits: await editsOf(dir), print: await readJson(path.join(dir, 'print.json'), {}) };
+    return { id, folder: dir, versions: versions.map(listed), dirty: await isDirty(dir, versions[0]), comments: await notesOf(dir), edits: await editsOf(dir), print: await readJson(path.join(dir, 'print.json'), {}) };
   }
 
   const listDesigns = async () => (await fsp.readdir(designs, { withFileTypes: true }))
@@ -325,13 +350,19 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
   async function kitState(id) {
     const { made } = await recordOf(id), facts = await kitFacts(id, await cad.call('parts', await source(id)));
     const there = made && fs.existsSync(kitDir(id));
-    const stale = !!there && made.from !== hash(await fingerprint(designDir(id)));
+    const stale = !!there && !(await marksOf(id)).includes(made.from);
     return { words: facts.words, folder: kitDir(id), made: there ? { at: made.at, files: Object.keys(made.files), kept: made.kept } : null,
       todo: todo({ ...facts, ...made, made: there, stale }), added: added({ ...facts, ...(there && made) }), sites: SITES,
       movie: !facts.steps.length ? 'no-steps' : findTools().ffmpeg ? 'yes' : 'no-ffmpeg' };
   }
 
   const hash = (data) => createHash('sha256').update(data).digest('hex');
+
+  /** What a kit remembers about the state it was made from. Older kits have the second one, from before imported files counted. */
+  async function marksOf(id, v) {
+    const dir = designDir(id), rest = await fingerprint(v ? versionDir(dir, v) : dir), files = Object.entries((v && (await versionOf(dir, v)).files) || await filesIn(dir));
+    return [hash(files.length ? rest + JSON.stringify(files.sort()) : rest), hash(rest)];
+  }
 
   /** Write one file of the kit. If the user has edited it, theirs stays, and the new one goes beside it. */
   async function fillIn(id, name, data, { before, files, kept }) {
@@ -366,7 +397,7 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
   async function editWords(id, words) {
     await saveWords(id, words);
     const { made } = await recordOf(id), design = await cad.call('parts', await source(id));
-    if (made && fs.existsSync(kitDir(id)) && made.from === hash(await fingerprint(designDir(id)))) {
+    if (made && fs.existsSync(kitDir(id)) && (await marksOf(id)).includes(made.from)) {
       const files = { ...made.files }, kept = (made.kept || []).filter((f) => !f.endsWith('.txt'));
       await writeTexts(id, { ...await kitFacts(id, design), ...made, made: true }, { before: made.files, files, kept });
       await writeJson(path.join(designDir(id), 'publish.json'), { ...await recordOf(id), made: { ...made, kept, files } });
@@ -379,7 +410,7 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
     if (words) await saveWords(id, words);
     const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), '3db-kit-'));
     try {
-      const from = hash(await fingerprint(v ? versionDir(designDir(id), v) : designDir(id)));
+      const [from] = await marksOf(id, v);
       const files = path.join(tmp, 'files'), images = path.join(tmp, 'images'), extras = path.join(tmp, 'extras');
       for (const dir of [images, extras]) await fsp.mkdir(dir);
       const { design, printer, split, out } = await plan(id, { v, formats: ['stl', 'step'] }, files);
@@ -521,7 +552,11 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
       emit({ type: 'list', id });
       return { id, file: path.join(designs, id, 'design.py') };
     },
-    'GET /api/designs/:id': (id) => state(id),
+    'GET /api/designs/:id': async (id) => {
+      const dir = designDir(id);
+      if ((await versionsOf(dir)).some((m) => m.filesNotSaved)) await locked(id, () => completeVersions(dir));
+      return state(id);
+    },
     'GET /api/designs/:id/model': async (id, _, query) => cad.call('build', await source(id, query.get('v'))),
     'PUT /api/designs/:id/values': (id, body) => locked(id, async () => {
       const dir = designDir(id);
@@ -563,11 +598,14 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
     }),
     'POST /api/designs/:id/restore': (id, body) => locked(id, async () => {
       const dir = designDir(id), from = versionDir(dir, body.v);
+      await completeVersions(dir);
+      const { files, filesNotSaved } = await versionOf(dir, body.v);
       if (await isDirty(dir, (await versionsOf(dir))[0])) await saveVersion(dir, 'Unsaved changes before restore');
+      if (files && !filesNotSaved) await putBack(from, dir, files);
       await fsp.copyFile(path.join(from, 'design.py'), path.join(dir, 'design.py'));
       await writeJson(path.join(dir, 'params.json'), await valuesOf(from));
       await writeJson(path.join(dir, 'edits.json'), await editsOf(from));
-      const meta = await saveVersion(dir, `Restored from v${body.v}`);
+      const meta = await saveVersion(dir, `Restored from v${body.v}${filesNotSaved ? ', but with the current imported files' : ''}`);
       emit({ type: 'versions', id });
       return meta;
     }),
@@ -810,10 +848,10 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
   const debounce = new Map();
   const watcher = fs.watch(designs, { recursive: true }, (_, file) => {
     const [id, name] = (file || '').split(path.sep);
-    const type = { 'design.py': 'design', 'comments.json': 'comments' }[name];
+    const type = { 'design.py': 'design', 'comments.json': 'comments', source: 'versions' }[name];
     if (!type) return;
     clearTimeout(debounce.get(`${id}/${type}`));
-    debounce.set(`${id}/${type}`, setTimeout(() => emit({ type, id }), 150));
+    debounce.set(`${id}/${type}`, setTimeout(() => emit({ type, id }), name === 'source' ? 1000 : 150));      // files are often replaced several at a time
   });
   watcher.on('error', () => {});
   let told = null;

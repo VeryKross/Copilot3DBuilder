@@ -29,14 +29,15 @@ async function refresh({ fit = false } = {}) {
     banner();
     show(model);
   } catch (e) {
-    banner('bad', `This design has an error: ${e.message}`);
-    console.error(e.trace);
+    if (app.version) banner('bad', `v${app.version} can't be shown${isPartial(app.version) ? '. It was saved without its imported files, and it doesn\'t work with the current ones.' : `: ${e.message}`}`, goBack());
+    else banner('bad', `This design has an error: ${e.message}`);
+    console.error(e.message, e.trace);
     return;
   } finally { working(); if (app.state) renderVersion(); }
   if (app.version) {
-    banner('', `Viewing v${app.version}`,
-      h('button', { class: 'primary', onclick: () => restore(app.version) }, 'Restore this version'),
-      h('button', { onclick: () => { app.version = null; refresh(); } }, 'Back to current'));
+    const partial = isPartial(app.version);
+    banner(partial ? 'bad' : '', partial ? `v${app.version} was saved without its imported files, and they've changed since. This is v${app.version} with the current files, so it may look different.` : `Viewing v${app.version}`,
+      h('button', { class: 'primary', onclick: () => restore(app.version) }, partial ? 'Restore with current files' : 'Restore this version'), goBack());
   }
   if (fit) stage.view('iso');
   await enterTab(app.tab);
@@ -227,6 +228,10 @@ function spotlight(c) {
 
 // ---------- versions ----------
 
+/** Was this version saved before versions kept a design's imported files? */
+const isPartial = (v) => !!app.state?.versions.find((m) => m.v === v)?.filesNotSaved;
+const goBack = () => h('button', { onclick: () => { app.version = null; refresh(); } }, 'Back to current');
+
 function renderVersion() {
   const { versions, dirty } = app.state;
   const now = app.version || versions[0]?.v;
@@ -241,11 +246,12 @@ function renderVersion() {
         toggleMenu(false);
       } catch (err) { oops(err); }
     } }, note, h('button', { class: 'primary' }, 'Save version')),
+    versions.length > 0 && h('small', {}, 'Choose a version to look at it. You can then restore it.'),
     ...versions.map((v) => h('button', { class: 'item', 'aria-current': String(v.v === now), onclick: () => {
       toggleMenu(false);
       app.version = v.v === versions[0].v && !dirty ? null : v.v;
       refresh().catch(oops);
-    } }, `v${v.v}  ${v.note || 'No note'}`, h('small', {}, new Date(v.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })))),
+    } }, `v${v.v}  ${v.note || 'No note'}`, h('small', {}, `${new Date(v.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}${v.filesNotSaved ? '. Without its imported files' : ''}`))),
     !versions.length && !dirty && h('p', {}, 'No versions yet'));
 }
 function toggleMenu(show) {
@@ -257,10 +263,10 @@ document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#versio
 
 async function restore(v) {
   try {
-    const made = await api('POST', at('/restore'), { v });
+    const partial = isPartial(v), made = await api('POST', at('/restore'), { v });
     app.version = null;
     await refresh();
-    toast(`Restored v${v} as v${made.v}`);
+    toast(`Restored v${v} as v${made.v}${partial ? ', but with the current imported files' : ''}`);
   } catch (e) { oops(e); }
 }
 

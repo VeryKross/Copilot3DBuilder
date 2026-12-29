@@ -161,6 +161,62 @@ test('restoring a version brings back sizes and edits, and keeps unsaved work', 
   assert.equal((await app.call('GET /api/designs/:id/model', 'beam', {}, new URLSearchParams())).params[0].value, 100);
 });
 
+const slab = (length) => `v 0 0 0\nv ${length} 0 0\nv ${length} 10 0\nv 0 10 0\nv 0 0 5\nv ${length} 0 5\nv ${length} 10 5\nv 0 10 5\nf 4 3 2 1\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n`;
+const usesSlab = `from kit import *
+PARAMS = []
+def build(p):
+    return Design(parts=imported_parts(load_mesh("source/slab.obj")))
+`;
+const makeSlab = async (id) => { await make(id, usesSlab); fs.mkdirSync(path.join(folder, id, 'source', 'notes'), { recursive: true }); fs.writeFileSync(path.join(folder, id, 'source', 'slab.obj'), slab(20)); fs.writeFileSync(path.join(folder, id, 'source', 'notes', 'how.txt'), 'made by hand'); };
+const longAgo = { note: 'Old', at: '2026-01-01T00:00:00.000Z' };
+/** A version as they were saved before they kept imported files. */
+const oldVersion = (id, v, meta) => {
+  const dir = path.join(folder, id, 'versions', `v${v}`);
+  fs.mkdirSync(dir, { recursive: true });
+  for (const [name, data] of Object.entries({ 'design.py': usesSlab, 'params.json': '{}', 'edits.json': '[]', 'meta.json': JSON.stringify({ v, ...meta }) })) fs.writeFileSync(path.join(dir, name), data);
+};
+
+test('a version keeps its imported files, and restoring it brings them back', cad, async () => {
+  await makeSlab('slab');
+  const at = (...to) => path.join(folder, 'slab', ...to), volume = async (v) => Math.round((await app.call('GET /api/designs/:id/model', 'slab', {}, new URLSearchParams(v ? { v } : {}))).parts[0].volume), state = () => app.call('GET /api/designs/:id', 'slab');
+  assert.deepEqual(Object.keys(await app.call('POST /api/designs/:id/versions', 'slab', { note: 'Short' })).sort(), ['at', 'note', 'v'], 'the list of files stays private');
+  assert.equal((await state()).dirty, false);
+  fs.writeFileSync(at('source', 'slab.obj'), slab(30));
+  assert.equal((await state()).dirty, true, 'a replaced file is a change');
+  assert.deepEqual([await volume(1), await volume()], [1000, 1500], 'the old version still shows its own file');
+  fs.writeFileSync(at('source', 'extra.txt'), 'new');
+  await app.call('POST /api/designs/:id/restore', 'slab', { v: 1 });
+  assert.equal(await volume(), 1000);
+  assert.deepEqual(fs.readdirSync(at('source'), { recursive: true }).sort(), ['notes', path.join('notes', 'how.txt'), 'slab.obj'], 'and nothing else is left lying about');
+  const { versions, dirty } = await state();
+  assert.deepEqual(versions.map((v) => v.note), ['Restored from v1', 'Unsaved changes before restore', 'Short']);
+  assert.ok(!dirty && versions.every((v) => !v.filesNotSaved));
+  assert.equal(fs.statSync(at('versions', 'v1', 'source', 'slab.obj')).ino, fs.statSync(at('versions', 'v3', 'source', 'slab.obj')).ino, 'the same file is only stored once');
+  fs.writeFileSync(at('source', 'slab.obj'), slab(40));
+  assert.deepEqual([await volume(1), await volume(2), await volume()], [1000, 1500, 2000], 'what a version keeps is out of reach of later changes');
+  await app.call('POST /api/designs/:id/restore', 'slab', { v: 2 });
+  assert.equal(await volume(), 1500);
+  assert.equal(fs.readFileSync(at('source', 'extra.txt'), 'utf8'), 'new');
+});
+
+test('an old version that never kept its files says so, unless they are still the same', cad, async () => {
+  await makeSlab('old');
+  oldVersion('old', 1, longAgo);
+  oldVersion('old', 2, { note: 'Recent', at: new Date(Date.now() + 1000).toISOString() });
+  const state = () => app.call('GET /api/designs/:id', 'old');
+  let { versions, dirty } = await state();
+  assert.deepEqual(versions.map((v) => !!v.filesNotSaved), [false, true], 'nothing changed since v2, so its files are kept now');
+  assert.equal(dirty, false);
+  fs.writeFileSync(path.join(folder, 'old', 'source', 'slab.obj'), slab(30));
+  await app.call('POST /api/designs/:id/restore', 'old', { v: 2 });
+  assert.equal(fs.readFileSync(path.join(folder, 'old', 'source', 'slab.obj'), 'utf8'), slab(20));
+  fs.writeFileSync(path.join(folder, 'old', 'source', 'slab.obj'), slab(30));
+  assert.equal((await app.call('POST /api/designs/:id/restore', 'old', { v: 1 })).note, 'Restored from v1, but with the current imported files');
+  assert.equal(fs.readFileSync(path.join(folder, 'old', 'source', 'slab.obj'), 'utf8'), slab(30), 'files that can\'t be brought back are left alone');
+  ({ versions } = await state());
+  assert.deepEqual(versions.map((v) => !!v.filesNotSaved), [false, false, false, false, false, true]);
+});
+
 test('dropped files become designs, and bad ones leave nothing behind', cad, async () => {
   const send = (name, body) => fetch(`${app.url}/api/import?name=${name}`, { method: 'POST', body });
   const brick = 'v 0 0 0\nv 20 0 0\nv 20 10 0\nv 0 10 0\nv 0 0 5\nv 20 0 5\nv 20 10 5\nv 0 10 5\nf 4 3 2 1\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n';

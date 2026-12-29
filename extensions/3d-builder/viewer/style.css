@@ -92,7 +92,8 @@ aside .seg + .seg { margin-top: 6px; }
 #options .tip { flex-basis: 100%; text-align: center; }
 #options output { font-variant-numeric: tabular-nums; min-width: 4.5em; }
 
-#banner { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; box-shadow: 0 4px 14px #0003; max-width: calc(100% - 24px); }
+#banner { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; box-shadow: 0 4px 14px #0003; width: max-content; max-width: min(560px, calc(100% - 24px)); flex-wrap: wrap; }
+#banner button { white-space: nowrap; }
 #banner.bad { border-color: var(--bad); }
 #toast { position: absolute; top: 56px; right: 12px; background: var(--text); color: var(--panel); padding: 8px 14px; border-radius: 8px; max-width: min(340px, calc(100% - 24px)); }
 .float { position: absolute; z-index: 5; width: 264px; max-height: calc(100% - 16px); overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; box-shadow: 0 10px 30px #0005; display: grid; gap: 8px; }
