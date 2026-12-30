@@ -53,7 +53,10 @@ test('Copilot can create, check, test, save and export a design', cad, async () 
   const stress = await act('stress_test', { design: id, part: 'hook1', held: [[-24, 0, 60]], pushed: [[-30, -21, 7]], kg: 5 });
   assert.ok(stress.safetyMargin > 3);
   assert.equal((await act('save_version', { design: id, note: 'First' })).v, 1);
-  for (const f of await act('export_files', { design: id, formats: ['3mf', 'step'] })) assert.ok(fs.statSync(f).size > 1000);
+  for (const f of (await act('export_files', { design: id, formats: ['3mf', 'step'] })).files) assert.ok(fs.statSync(f).size > 1000);
+  const other = await act('create_design', { name: 'Measured' });
+  fs.writeFileSync(other.file, 'from kit import *\nPARAMS = [Param("w", "Width", 20, 10, 60)]\ndef build(p):\n    b = box(0, 0, 0, p["w"], 20, 5)\n    return Design(parts=[Part("a", "Block", fuse(b, box(0, 0, 4, b.BoundBox.XMax, 5, 9)))])\n');
+  await assert.rejects(act('export_files', { design: other.id, formats: ['fcstd'] }), (err) => /didn't match/.test(err.message) && /build\(\) line 5 uses a finished shape's BoundBox/.test(err.message), 'Copilot is told what to fix');
 });
 
 /** Listens like a canvas page. answer(event) gives what it sends back for a picture; nothing means it never answers. */

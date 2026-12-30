@@ -9,6 +9,11 @@ sys.path[:0] = [
     os.path.join(os.path.dirname(bin_dir), "lib"),
 ]
 
-import worker
+# Otherwise the maths library sets aside 32 MB for each thread this PC has. It's only for the import, so the stress solver isn't held back.
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+import numpy  # noqa: E402,F401
+del os.environ["OPENBLAS_NUM_THREADS"]
+
+import worker  # noqa: E402
 
 worker.main()

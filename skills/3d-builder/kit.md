@@ -33,6 +33,8 @@ def build(p):
 | `cyl(start, axis, r, length)` | Cylinder from a point along an axis |
 | `cone(start, axis, r0, r1, length)` | Cone, for countersinks and tapers |
 | `prism_x([(y, z), ...], x0, x1)` | Side profile extruded along X |
+| `tube(path, r0, r1=None)` | Smooth round tube guided by points, tapering from `r0` to `r1`, for handles, horns and tentacles. It starts and ends exactly at the first and last point, and the ones between pull it their way. Four or more in a line keep it straight. Bends have to be wider than the tube |
+| `along(path, f)` | The point and direction part-way along such a tube, from 0 at its start to 1 at its end |
 | `fuse(a, b, ...)`, `cut(a, b, ...)` | Join, or subtract from the first |
 | `edges_at_z(shape, z)` | Edges at a height, for `shape.makeChamfer(size, edges)` or `shape.makeFillet(...)` |
 
@@ -96,6 +98,25 @@ The user goes back to a version by choosing it from the version menu in the canv
 | `load_outline("source/x.svg", thickness)` | Closed SVG or DXF outlines, extruded |
 
 Each returns `[(name, shape, color), ...]`. `imported_parts(bodies, scale)` turns them into parts, or use the shapes directly with `cut` and `fuse`. Meshes over 20,000 triangles are simplified.
+
+## FreeCAD with variables
+
+`export_files` with `fcstd` writes a FreeCAD file whose variables are the design's sizes. The converter runs `design.py` with stand-ins that remember how each number was worked out, then tries every size in FreeCAD. It's all or nothing: if one part can't be converted, or doesn't match at some size, there's no file.
+
+| Converts | Doesn't |
+|---|---|
+| `box`, `rounded_box`, `cyl`, `cone`, `prism_x`, `tube`, spheres and rings | `makeShell`, `makeShapeFromMesh`, `load_mesh`, or any skin built from facets |
+| Outlines of lines, three-point arcs, circles and smooth curves, level with a main plane | `load_step`, `load_outline` and shapes read from a file |
+| `extrude`, `revolve`, `makeLoft`, `makeOffset2D` | `makeThickness`, `makeHelix`, `makePipeShell` |
+| `fuse`, `cut`, `common`, `mirror`, moves and turns | numpy worked out from a size |
+| `makeFillet`, `makeChamfer`, which may shrink to nothing | Fillets whose edges change when a corner disappears |
+
+- **Work from the sizes.** Something measured from a finished shape, such as its `BoundBox`, doesn't change with them.
+- **Avoid `if` on a size.** The file keeps whichever way it went. `min()` and `max()` are fine.
+- **Counts stay as they are.** So does anything used in `round()`, `int()` or `range()`, and any 0 or 1 switch. The result lists them.
+- **For curves, `buildFromPoles` is exact.** `interpolate` is only followed closely when its points move apart.
+
+If it fails, the error lists every part, what stopped it, and the line. For boxes, brackets, stands and mugs that's worth fixing: draw that part another way from the left column, check that it still looks right, and try again. If nothing there will do, tell the user that 3D Builder can't write that operation yet. Sculpted designs aren't suited to it, so say so and stop there.
 
 ## Common mistakes
 

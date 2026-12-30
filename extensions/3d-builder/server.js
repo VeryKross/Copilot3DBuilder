@@ -15,6 +15,7 @@ import { HiddenPage } from './hidden.js';
 import { startMovie } from './movie.js';
 import { AI_NOTE, SITES, added, checklist, cleanWords, listing, summaryOf, supportsLine, todo } from './publish.js';
 import { needs } from './viewer/needs.js';
+import { makeVariables } from './variables.js';
 import { filesIn, hasFiles, keepFiles, lastChange, putBack, readsFiles, sameFiles } from './versions.js';
 
 const ROOT = import.meta.dirname;
@@ -49,10 +50,15 @@ async function writeJson(file, data) {
 
 // ---------- FreeCAD worker ----------
 
-class Worker {
+const IDLE = 10 * 60_000;
+
+export class Worker {
   pending = new Map();
   nextId = 1;
   tail = Promise.resolve();
+
+  /** It's closed after this many ms with nothing to do, as a detailed design can fill gigabytes. The next job starts it again. */
+  constructor(idle = IDLE) { this.idle = idle; }
 
   start() {
     const python = findTools().freecad;
@@ -71,7 +77,8 @@ class Worker {
       });
       const down = (why) => {
         reject(fail(500, `${why}. ${log.trim().split('\n').pop()}`));
-        if (this.proc === proc) this.proc = null;
+        if (this.proc !== proc) return;
+        this.proc = null;
         for (const done of this.pending.values()) done({ error: why, trace: log });
         this.pending.clear();
       };
@@ -82,6 +89,7 @@ class Worker {
   }
 
   call(op, args, timeout = 120_000) {
+    clearTimeout(this.resting);
     const run = async () => {
       this.timedOut = false;
       if (!this.proc) this.start();
@@ -92,17 +100,20 @@ class Worker {
         this.pending.set(id, (msg) => {
           clearTimeout(timer);
           if (!msg.error) return resolve(msg.result);
+          if (msg.memory) return reject(Object.assign(fail(507, 'This PC ran out of memory. Close what you don\'t need, then try again.'), { trace: msg.trace, detail: `That's most likely about the PC and not the design, so try again before changing anything.\n${msg.trace.slice(-800)}` }));
           reject(Object.assign(fail(422, msg.error.replace(/^ValueError: /, '')), { trace: msg.trace }));
         });
         this.proc.stdin.write(`${JSON.stringify({ id, op, args })}\n`);
       });
     };
     const result = this.tail.then(run, run);
-    this.tail = result.catch(() => {});
+    const tail = this.tail = result.catch(() => {}).then(() => {
+      if (this.tail === tail) this.resting = setTimeout(() => { const { proc } = this; this.proc = null; proc?.kill(); }, this.idle).unref();
+    });
     return result;
   }
 
-  stop() { this.proc?.kill(); }
+  stop() { clearTimeout(this.resting); this.proc?.kill(); }
 }
 
 // ---------- server ----------
@@ -281,6 +292,13 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
   }
 
   const stem = (id, v) => (v ? `${id}-v${v}` : id);
+
+  /** A FreeCAD file that keeps working when its sizes are changed there. */
+  async function withVariables(id, v) {
+    const src = await source(id, v), file = path.join(designDir(id), 'exports', `${stem(id, v)}.FCStd`);
+    const { fixed, tried, skipped } = await makeVariables({ worker: () => new Worker(), src, out: file, said: (done, of) => emit({ type: 'trying', id, done, of }) });
+    return { file, tried, skipped, fixed: fixed.map(({ label, why }) => ({ label, why })) };
+  }
 
   /** Have the slicer prepare the plates. saveIn is the folder to keep the project in, if any. */
   async function toProject(id, body, { slice, byColor, saveIn }) {
@@ -663,10 +681,11 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
       return { layout: out.layout, split, printer: printer.id, slicer: using?.id ?? null };
     },
     'POST /api/designs/:id/export': async (id, body) => {
-      const formats = (body.formats || []).filter((f) => ['3mf', 'stl', 'step'].includes(f));
-      const { out } = await plan(id, { ...body, formats });
-      const files = formats.flatMap((f) => out[f] || []);
-      return { files: files.map((f) => ({ name: path.basename(f), path: f, url: `/files/${id}/${encodeURIComponent(path.basename(f))}` })) };
+      const formats = (body.formats || []).filter((f) => ['3mf', 'stl', 'step'].includes(f)), files = [];
+      if (formats.length) { const { out } = await plan(id, { ...body, formats }); files.push(...formats.flatMap((f) => out[f] || [])); }
+      const variables = body.formats?.includes('fcstd') ? await locked(`${id}/variables`, () => withVariables(id, body.v)) : undefined;
+      if (variables) files.push(variables.file);
+      return { variables, files: files.map((f) => ({ name: path.basename(f), path: f, url: `/files/${id}/${encodeURIComponent(path.basename(f))}` })) };
     },
     'POST /api/designs/:id/slice': (id, body) => estimate(id, body),
     'POST /api/designs/:id/open': async (id, body) => {

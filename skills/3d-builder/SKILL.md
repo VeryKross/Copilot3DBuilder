@@ -73,6 +73,10 @@ When the user wants to publish a design or asks for a listing:
 
 They upload it themselves and pick the license. Don't do either for them. Keep the note about AI: several sites require it, and unlabeled models can be removed. If `keptUserEdits` lists a file, the user had edited it, so the new one is beside it with `-new` in its name.
 
+## Hand it on to FreeCAD
+
+When the user wants to carry on in FreeCAD with adjustable sizes, use `export_files` with `fcstd`. It tries every size first, so warn them that a detailed design can take several minutes. Say which sizes were left as they are, and how many settings matched. If it's refused, see "FreeCAD with variables" in `kit.md`. When the user only needs the shape, `step` is quicker and always works.
+
 ## Be straight about limits
 
 - Stress results are estimates for one solid part under a steady load. They ignore infill, joints, tipping and impacts. Say so, and tell the user to test anything that holds weight or protects someone.

@@ -6,7 +6,7 @@ import { Room } from './room.js';
 import { Speaker } from './sound.js';
 import { clickEdit, closeEdit, editOptions, editsPanel, setEditHandler } from './edit.js';
 import { clickStress, enterStress, leaveStress, resetStress, stressOptions, stressPanel } from './stress.js';
-import { buildBox, buildPanel, enterBuild, forgetBuild, leaveBuild } from './build.js';
+import { buildBox, buildPanel, enterBuild, forgetBuild, leaveBuild, trying } from './build.js';
 import { takePicture, tryHands } from './answer.js';
 import { lifted, report, sentence, why } from './gripping.js';
 import { kitChanged, sendPictures } from './publish.js';
@@ -846,6 +846,7 @@ function listen() {
       if (e.type === 'design' && !app.version) await refresh();
       else if (e.type === 'comments') await reloadNotes();
       else if (e.type === 'published') kitChanged();
+      else if (e.type === 'trying') trying(e);
       else if (e.type === 'versions') { app.state = await api('GET', at()); renderVersion(); }
     } catch (err) { oops(err); }
   };

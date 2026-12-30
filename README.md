@@ -43,6 +43,7 @@ It runs on your own PC inside the GitHub Copilot app. Models are built with Free
 - **Go back:** choose any saved version from the version menu to look at it, then restore it. Its sizes, hand edits and imported files all come back, and anything you hadn't saved is saved first.
 - **Test:** see a stress heat map, or try it with simulated physics: open the lid, drop in marbles, tilt the table. Close fits behave as designed, so a pin with 0.2 mm around it sits still in its hole. Or [pick it up](#try-it-in-your-hand) with a simulated hand to check a handle before you print it.
 - **Print:** choose from the printers and filaments in your own Bambu Studio or OrcaSlicer. Multicolor designs get **one plate per color** by default, so the printer never stops to swap filament. For the example box on a Bambu Lab P1P that means 1 h 36 min and 56 g, instead of 4 h 11 min and 99 g on a single plate. Have a multi-tool printer? Choose **All together**.
+- **Carry on in FreeCAD:** download a file whose variables are your design's sizes. [More](#carry-on-in-freecad)
 - **Assemble:** follow animated assembly steps.
 - **Publish:** make a folder with listing text, pictures, a turning GIF, print files, and assembly instructions as a movie and a PDF, [ready to upload](#share-your-model) to MakerWorld, Printables, Thangs and others.
 - **Good to hold:** Copilot can try a handle in three sizes of hand, and rework it until the fingers fit. [More](#act-on-what-the-hand-finds)
@@ -162,6 +163,15 @@ Two things to know before you upload:
 - **Copilot can look without you.** The app may unload the canvas while you're in another session. Pictures are then drawn by an Edge or Chrome page with no window, which closes when it's been idle for a minute and a half.
 - Copilot is told not to design weapons or copy copyrighted characters.
 
+## Carry on in FreeCAD
+
+In **Build it**, choose **FreeCAD with variables** under Download. Open the file in FreeCAD, select **Sizes** in the tree, and change a value: the model follows. It needs no add-on or macro, and every sketch and operation is there to edit.
+
+- **It's checked before you get it.** 3D Builder opens the file in a separate FreeCAD, tries both ends of every size and some combinations, and compares each part with your design. If anything differs by more than 0.05 mm, you get the reason instead of a file. That takes seconds for a simple box, and several minutes for something very detailed.
+- **Some sizes stay as they are:** counts, such as a number of hooks, and on/off switches. You're told which.
+- **It suits designs drawn from sizes,** such as boxes, brackets, stands and mugs. Sculpted ones and imported files have no sizes behind their shape, so use STEP or STL for those.
+- **Colors aren't included.** Every part arrives in FreeCAD's own gray.
+
 ## Troubleshooting
 
 | Problem | Try this |
@@ -173,6 +183,8 @@ Two things to know before you upload:
 | Your slicer is somewhere unusual | Set `BAMBU_STUDIO` or `ORCA_SLICER` to the full path of its `.exe`. Portable copies of OrcaSlicer work too. |
 | No assembly movie | Install FFmpeg, then make the kit again. If it's somewhere unusual, set `FFMPEG` to the full path of `ffmpeg.exe`. On a PC without a graphics card it can take five minutes or more, so you may want to leave it out. |
 | "Could not launch" or "denied" the first time | Copilot needs your approval to start the extension. Approve it, then ask Copilot to "reload extensions", or start a new session. |
+| "3D Builder can't write as adjustable FreeCAD features yet" | Part of the design uses something the converter hasn't learned. Ask Copilot to look into it: it's told which part and which line, and can often draw it another way. |
+| "This PC ran out of memory" | Close what you don't need, then try again. A detailed design can fill several gigabytes in FreeCAD, for each session that has it open. 3D Builder lets go of it after ten minutes without use. |
 | A version says "Without its imported files" | It was saved before 3D Builder 0.12, when versions didn't keep files you had imported, and those files have been replaced since. You can still restore the rest of it. Versions you save now keep everything. |
 | An update didn't change anything | Sessions that were already open keep running the old version. Ask Copilot to "reload extensions" and open 3D Builder again, or start a new session. The design menu shows which version is running. |
 | The canvas isn't offered | Start a new session, and check that `copilot plugin list` shows `3d-builder` without `[disabled]`. |
@@ -191,8 +203,8 @@ This needs Node.js 22.15 or later. `npm install && npm run vendor` refreshes the
 
 | Folder | Holds |
 |---|---|
-| `extensions/3d-builder` | The canvas: `extension.mjs`, `server.js`. Slicers: `slicers.js`, `profiles.js`, and `opc.js` for OrcaSlicer's packed profiles. Publish kits: `publish.js` for text, `movie.js` for FFmpeg. Drawing without the canvas: `hidden.js` |
-| `extensions/3d-builder/engine` | FreeCAD side: building, checks, stress, the assembly PDF |
+| `extensions/3d-builder` | The canvas: `extension.mjs`, `server.js`. Slicers: `slicers.js`, `profiles.js`, and `opc.js` for OrcaSlicer's packed profiles. Publish kits: `publish.js` for text, `movie.js` for FFmpeg. FreeCAD files with variables: `variables.js`. Drawing without the canvas: `hidden.js` |
+| `extensions/3d-builder/engine` | FreeCAD side: building, checks, stress, the assembly PDF, and `variables.py` with `verify.py` for files with variables |
 | `extensions/3d-builder/viewer` | Browser side |
 | `extensions/3d-builder/examples` | Example designs |
 | `skills/3d-builder` | What Copilot is taught, including the [design reference](skills/3d-builder/kit.md) |

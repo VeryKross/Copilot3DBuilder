@@ -122,7 +122,7 @@ def rounded_box(w, d, h, r, z=0):
     r = min(r, w / 2 - 0.01, d / 2 - 0.01)
     if r <= 0.01:
         return b
-    upright = [e for e in b.Edges if abs(e.Vertexes[0].Z - e.Vertexes[-1].Z) > h / 2]
+    upright = [e for e in b.Edges if abs(e.Vertexes[0].Z - e.Vertexes[-1].Z) > 1e-6]
     return b.makeFillet(r, upright)
 
 
@@ -138,6 +138,62 @@ def prism_x(yz, x0, x1):
     """Extrude a closed polygon of (y, z) points from x0 to x1."""
     pts = [V(x0, y, z) for y, z in yz]
     return _Part.Face(_Part.makePolygon(pts + pts[:1])).extrude(V(x1 - x0, 0, 0))
+
+
+def tube(path, r0, r1=None):
+    """A smooth round tube guided by points, tapering from radius r0 at the first to r1 at the last.
+
+    It starts and ends exactly there, and the points between pull it their way. Four or more in a row in a line keep it straight.
+    Bends have to be wider than the tube.
+    """
+    pts = [V(*q) for q in path]
+    sweep = _Part.BRepOffsetAPI.MakePipeShell(_Part.Wire(_guided(pts).toShape()))
+    sideways = next((V(*n) for a, n in (("x", (1, 0, 0)), ("y", (0, 1, 0)), ("z", (0, 0, 1))) if _level(pts, a)), None)
+    if sideways:
+        sweep.setBiNormalMode(sideways)      # otherwise a straight stretch, which has no bend to go by, leaves it guessing
+    else:
+        sweep.setFrenetMode(False)
+    for (at, turn), r in zip(tube_ends(pts), (r0, r0 if r1 is None else r1)):
+        ring = _Part.makeCircle(r)
+        ring.Placement = FreeCAD.Placement(at, turn)
+        sweep.add(_Part.Wire(ring))
+    sweep.build()
+    sweep.makeSolid()
+    return sweep.shape()
+
+
+def along(path, f):
+    """A point on the middle of a tube, and the direction it's heading, from f = 0 at its start to 1 at its end."""
+    curve = _guided([V(*q) for q in path])
+    return curve.value(f), curve.tangent(f)[0]
+
+
+def _guided(pts):
+    curve = _Part.BSplineCurve()
+    curve.buildFromPoles(pts)
+    return curve
+
+
+def _level(pts, axis):
+    return all(abs(getattr(q, axis) - getattr(pts[0], axis)) < 1e-9 for q in pts)
+
+
+def tube_ends(pts):
+    """Where a tube's end circles go, as [(point, rotation)]. They line up with each other, so the tube doesn't twist."""
+    ways = [(pts[1] - pts[0]).normalize(), (pts[-1] - pts[-2]).normalize()]
+    for axis, turn in (("x", lambda d: FreeCAD.Rotation(V(1, 0, 0), math.degrees(math.atan2(-d.y, d.z)))),
+                       ("y", lambda d: FreeCAD.Rotation(V(0, 1, 0), math.degrees(math.atan2(d.x, d.z)))),
+                       ("z", lambda d: FreeCAD.Rotation(V(0, 0, 1), math.degrees(math.atan2(d.y, d.x))) * FreeCAD.Rotation(V(0, 1, 0), 90))):
+        if _level(pts, axis):
+            return [(at, turn(d)) for at, d in zip((pts[0], pts[-1]), ways)]
+    curve, d = _guided(pts), ways[0]
+    across = d.cross(V(1, 0, 0) if abs(d.x) < 0.8 else V(0, 1, 0)).normalize()
+    ends = [across]
+    for i in range(1, 101):                                  # carried along the path
+        d = curve.tangent(i / 100)[0]
+        across = (across - d * across.dot(d)).normalize()
+    ends.append(across)
+    return [(at, FreeCAD.Rotation(side, d.cross(side), d, "ZXY")) for at, side, d in zip((pts[0], pts[-1]), ends, ways)]
 
 
 def edges_at_z(shape, z):

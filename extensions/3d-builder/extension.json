@@ -105,8 +105,8 @@
         },
         {
           "name": "export_files",
-          "description": "Write files to the design's exports folder and return their paths.",
-          "inputSchema": { "type": "object", "properties": { "design": { "type": "string" }, "formats": { "type": "array", "items": { "type": "string", "enum": ["3mf", "stl", "step"] } } }, "required": ["design", "formats"] }
+          "description": "Write files to the design's exports folder and return their paths. fcstd is a FreeCAD file whose variables are the design's sizes. Every size is tried in it first, which can take several minutes. If any part can't be converted, or the file doesn't match the design at some size, nothing is saved and the error says what stopped it and where.",
+          "inputSchema": { "type": "object", "properties": { "design": { "type": "string" }, "formats": { "type": "array", "items": { "type": "string", "enum": ["3mf", "stl", "step", "fcstd"] } } }, "required": ["design", "formats"] }
         },
         {
           "name": "publish_kit",

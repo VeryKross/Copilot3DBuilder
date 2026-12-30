@@ -13,8 +13,15 @@ def main():
 
     import build
     import guide
+    import memory
+    import verify
 
-    ops = {"build": build.build, "check": build.check, "export": build.export, "parts": build.list_parts, "stress": build.stress_test, "guide": guide.write}
+    def convert(**args):
+        import variables          # swaps modules while it works, so only a worker of its own is asked for this
+        return variables.convert(**args)
+
+    ops = {"build": build.build, "check": build.check, "export": build.export, "parts": build.list_parts, "stress": build.stress_test, "guide": guide.write,
+           "variables": convert, "try_sizes": verify.try_sizes}
     channel.write(json.dumps({"ready": True}) + "\n")
     channel.flush()
 
@@ -28,5 +35,6 @@ def main():
         except Exception as exc:
             res["error"] = f"{type(exc).__name__}: {exc}"
             res["trace"] = traceback.format_exc()
+            res["memory"] = memory.short(exc)
         channel.write(json.dumps(res) + "\n")
         channel.flush()

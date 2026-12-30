@@ -3,7 +3,7 @@ import { $, THREE, app, api, at, busy, fill, h, num, oops, segment, stage, toast
 import { forgetPublish, publishPanel } from './publish.js';
 import { assembly, moveParts, reach } from './steps.js';
 
-const view = { part: 'print', step: 0, filaments: null, layout: null, problem: null, estimate: null };
+const view = { part: 'print', step: 0, filaments: null, layout: null, problem: null, estimate: null, freecad: null };
 let bedBox = null, timer = null, visit = 0, redraw = () => {};
 export const buildBox = () => (view.part === 'print' ? bedBox : view.part === 'assemble' && app.model.steps.length ? reach(stage, app.model) : undefined);
 export const buildState = view;
@@ -28,7 +28,7 @@ export function leaveBuild() {
   for (const p of stage.parts.values()) p.node.visible = true;
   stage.explode = app.toggles.has('explode') ? 1 : 0;
 }
-export function forgetBuild() { forgetPublish(); Object.assign(view, { filaments: null, layout: null, problem: null, estimate: null, step: 0 }); }
+export function forgetBuild() { forgetPublish(); Object.assign(view, { filaments: null, layout: null, problem: null, estimate: null, freecad: null, step: 0 }); }
 
 async function show() {
   leaveBuild();
@@ -135,7 +135,9 @@ function printPanel() {
       view.estimate && estimatePanel(view.estimate),
       h('button', { onclick: (e) => busy(e.target, 'Opening…', async () => { const r = await api('POST', at('/open'), body()); toast(`Opening in ${r.opened}`); }) }, `Open in ${slicer.name}`)),
     h('h2', {}, 'Download'),
-    h('div', { class: 'stack' }, download('3mf', '3MF for printing'), download('stl', 'STL, one per part'), download('step', 'STEP for other CAD')),
+    h('div', { class: 'stack' }, download('3mf', '3MF for printing'), download('stl', 'STL, one per part'), download('step', 'STEP for other CAD'),
+      h('button', { id: 'freecad', disabled: view.freecad?.busy, onclick: () => getFreecad().catch(oops) }, view.freecad?.busy ? 'Making it…' : 'FreeCAD with variables')),
+    h('p', { id: 'freecad-news', role: 'status' }, view.freecad?.text ?? 'The FreeCAD file has this design\'s sizes as variables, so it can be changed there too. Each size is tried in it first, which can take a few minutes.'),
   ];
 }
 
@@ -156,10 +158,29 @@ function estimatePanel(e) {
     h('p', {}, `Sliced with ${e.slicer} for the ${e.printer}: ${e.nozzle} mm nozzle, ${e.process}.`));
 }
 
+const keep = async (files) => { for (const f of files) { h('a', { href: f.url, download: f.name }).click(); await new Promise((r) => setTimeout(r, 250)); } };
 async function fetchFiles(formats) {
   const { files } = await api('POST', at('/export'), body({ formats }));
-  for (const f of files) { h('a', { href: f.url, download: f.name }).click(); await new Promise((r) => setTimeout(r, 250)); }
+  await keep(files);
   toast(`Saved ${files.length > 1 ? `${files.length} files` : files[0].name}, also in the design's exports folder`);
+}
+
+/** The file with variables can take minutes, so say how it's going, and leave what came of it on screen. */
+async function getFreecad() {
+  const mine = view.freecad = { busy: true, text: 'Drawing it with variables…' };
+  redraw();
+  try {
+    const { files, variables } = await api('POST', at('/export'), body({ formats: ['fcstd'] })), kept = variables.fixed.map((f) => f.label);
+    if (view.freecad !== mine) return;
+    keep(files);
+    mine.text = `Saved ${files[0].name}, also in the design's exports folder. It matched this design in all ${variables.tried} settings tried.${variables.skipped.length ? ` ${variables.skipped.length} more couldn't be compared, as the design itself doesn't work there.` : ''}${kept.length ? ` These stay as they are: ${kept.join(', ')}.` : ''}`;
+  } catch (e) { mine.text = e.message; } finally { mine.busy = false; redraw(); }
+}
+export function trying({ done, of }) {
+  if (!view.freecad?.busy) return;
+  view.freecad.text = `Trying its sizes in FreeCAD: ${done} of ${of} settings…`;
+  const news = $('#freecad-news');
+  if (news) news.textContent = view.freecad.text;
 }
 
 // ---------- assembly ----------

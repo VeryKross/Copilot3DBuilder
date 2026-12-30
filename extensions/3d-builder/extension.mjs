@@ -73,7 +73,10 @@ const handlers = {
   estimate_print: (app, { design }) => app.call('POST /api/designs/:id/slice', design, {}),
   save_version: (app, { design, note }) => app.call('POST /api/designs/:id/versions', design, { note }),
   finish_note: (app, { design, note, reply }) => app.call('PATCH /api/designs/:id/comments/:cid', design, { status: 'done', reply }, null, note),
-  export_files: async (app, { design, formats }) => (await app.call('POST /api/designs/:id/export', design, { formats })).files.map((f) => f.path),
+  export_files: async (app, { design, formats }) => {
+    const { files, variables } = await app.call('POST /api/designs/:id/export', design, { formats });
+    return { files: files.map((f) => f.path), ...(variables && { freecad: { settingsTried: variables.tried, leftAsTheyAre: variables.fixed, notCompared: variables.skipped } }) };
+  },
   publish_kit: async (app, { design, ...words }) => {
     const { folder, made, todo, movie } = await app.call('POST /api/designs/:id/publish', design, { words });
     return { folder, files: made.files, keptUserEdits: made.kept, toDo: todo.filter((t) => !t.done).map((t) => t.text),
@@ -89,7 +92,7 @@ await joinSession({ canvases: { definitions: [createCanvas({
       try {
         return await handlers[action.name](await current(ctx), ctx.input || {});
       } catch (e) {
-        throw e instanceof CanvasError ? e : new CanvasError('3d_builder', e.trace ? `${e.message}\n${e.trace.slice(-1500)}` : e.message);
+        throw e instanceof CanvasError ? e : new CanvasError('3d_builder', e.detail || e.trace ? `${e.message}\n${e.detail ?? e.trace.slice(-1500)}` : e.message);
       }
     },
   })),

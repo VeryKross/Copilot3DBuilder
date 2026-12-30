@@ -5,7 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { startServer } from '../extensions/3d-builder/server.js';
+import { Worker, startServer } from '../extensions/3d-builder/server.js';
 import { findTools } from '../extensions/3d-builder/tools.js';
 
 const tools = findTools();
@@ -234,4 +234,21 @@ test('other websites and paths outside the viewer are refused', async () => {
   assert.equal(await get('/api/setup', { host: 'evil.example' }), 403);
   assert.equal(await get('/..%5cserver.js'), 403);
   assert.equal(await get('/api/designs/..%5c..'), 400);
+});
+
+test('a FreeCAD with nothing to do is closed, and starts again when it is needed', cad, async () => {
+  await make('rest', beam);
+  const worker = new Worker(300), ask = () => worker.call('parts', { source: path.join(folder, 'rest', 'design.py'), values: {} });
+  const [first] = await Promise.all([ask(), ask()]), { proc } = worker, ended = new Promise((resolve) => { proc.on('exit', resolve); });
+  assert.ok(proc, 'it stays for a moment, as more often follows');
+  await ended;
+  assert.equal(worker.proc, null);
+  assert.deepEqual(await ask(), first);
+  assert.notEqual(worker.proc.pid, proc.pid);
+  worker.stop();
+});
+
+test('running out of memory is not taken for a mistake in the design', cad, async () => {
+  await make('heavy', `${beam.replace('def build(p):', 'def build(p):\n    raise MemoryError("Not enough memory available")')}`);
+  await assert.rejects(app.call('GET /api/designs/:id/model', 'heavy', undefined, new URLSearchParams()), (e) => e.status === 507 && /^This PC ran out of memory/.test(e.message) && /not the design/.test(e.detail));
 });
