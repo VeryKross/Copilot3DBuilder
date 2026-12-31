@@ -97,7 +97,7 @@ The user goes back to a version by choosing it from the version menu in the canv
 | `load_mesh("source/x.stl")` | STL, OBJ or 3MF, as editable solids |
 | `load_outline("source/x.svg", thickness)` | Closed SVG or DXF outlines, extruded |
 
-Each returns `[(name, shape, color), ...]`. `imported_parts(bodies, scale)` turns them into parts, or use the shapes directly with `cut` and `fuse`. Meshes over 20,000 triangles are simplified.
+Each returns `[(name, shape, color), ...]`. `imported_parts(bodies, scale)` turns them into parts, or use the shapes directly with `cut` and `fuse`. Meshes over 20,000 triangles are simplified. Leave the original in `source/`: a Blender file uses it instead when it's still the same shape.
 
 ## FreeCAD with variables
 

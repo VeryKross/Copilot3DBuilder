@@ -334,7 +334,10 @@ def steady(v, what):
 # ---------- features ----------
 
 def new(kind, name):
-    return job.doc.addObject(kind, f"{job.where}_{name}")
+    o = job.doc.addObject(kind, f"{job.where}_{name}")
+    if kind.startswith("Part::") and hasattr(o, "Refine"):
+        o.Refine = False                # only where the design asks for it, whatever this FreeCAD is set to do
+    return o
 
 
 def put(o, path, x):
@@ -685,6 +688,7 @@ class Solid:
 
     def __init__(self, make=None, obj=None, drawn=None):
         self.make, self.obj, self.shift, self.moves, self.drawn, self.at = make, obj, Vec(), [], drawn, spot()
+        self.shared = False         # whether a copy uses the same feature
 
     Solids = property(lambda self: [self])
 
@@ -720,6 +724,7 @@ class Solid:
         simple = self.obj is None and self.make and not self.moves
         out = Solid(self.make, drawn=self.drawn) if simple else Solid(None, self.feature())
         out.shift = self.shift
+        out.shared = self.shared = self.shared or not simple
         return out
 
     def translate(self, by):
@@ -779,9 +784,18 @@ class Solid:
 
     def removeSplitter(self):
         o = self.feature()
-        if hasattr(o, "Refine"):
-            o.Refine = job.tidy
-        return self
+        if not job.tidy:
+            return self
+        if not self.shared and "Refine" in o.PropertiesList and o.TypeId.startswith("Part::"):
+            o.Refine = True
+            return self
+        if o.TypeId == "App::Link":         # it only takes a shape, and says nothing when given a link
+            held = new("Part::Compound", "Copy")
+            held.Links = [o]
+            o = held
+        merged = new("Part::Refine", "Merged")
+        merged.Source = o
+        return Solid(None, merged)
 
     @property
     def Edges(self):
@@ -1050,7 +1064,10 @@ def convert(source, values, out, edits=(), shape=None, tidy=True):
     fixed = {}
     while True:
         try:
-            return attempt(source, text, values, out, edits, fixed, shape or {}, tidy)
+            made = attempt(source, text, values, out, edits, fixed, shape or {}, tidy)
+            if not (tidy and made.get("broke")):
+                return made
+            tidy = False
         except Count as count:
             again = [k for k in count.keys if k not in fixed]
             if not again:
@@ -1113,7 +1130,7 @@ def attempt(source, text, values, out, edits, fixed, shape, tidy):
     loose = [o for o in doc.Objects if o.TypeId == "Sketcher::SketchObject" and not o.FullyConstrained]
     if bad:
         owner = {name: part for _, part, name in done}
-        return {"problems": unique([{"part": next((owner[q.Name] for q in [o, *o.InListRecursive] if q.Name in owner), None), "kind": "gap", "line": 0,
+        return {"broke": True, "problems": unique([{"part": next((owner[q.Name] for q in [o, *o.InListRecursive] if q.Name in owner), None), "kind": "gap", "line": 0,
                                      "what": f"{o.TypeId}, which FreeCAD couldn't rebuild", "function": o.Name} for o in bad])}
     if loose:
         return {"problems": [{"part": None, "kind": "gap", "line": 0, "what": "a sketch that isn't fully constrained", "function": o.Name} for o in loose]}
@@ -1238,12 +1255,11 @@ def hint(problems, source, values, edits, params, now):
 
 
 def cases(params, values, named):
-    """The settings to try: as it is, both ends of every size, and everything moved together some of the way."""
+    """The settings to try: as it is, everything moved together some of the way, and both ends of every size. The likeliest to fail come first."""
     sizes = [(q, current(q, values)) for q in params if q.key in named]
     out = [{"name": "as it is now", "values": {}}]
-    out += [{"name": f"{q.label} at {end:g}{'' if q.unit in ('', DEGREE) else ' '}{q.unit}", "values": {q.key: end}}
-            for q, now in sizes for end in (q.min, q.max) if end != now]
     if len(sizes) > 1:
         out += [{"name": f"every size 40% of the way to its {word}", "values": {q.key: now + (getattr(q, end) - now) * 0.4 for q, now in sizes}}
                 for end, word in (("max", "most"), ("min", "least"))]
-    return out
+    return out + [{"name": f"{q.label} at {end:g}{'' if q.unit in ('', DEGREE) else ' '}{q.unit}", "values": {q.key: end}}
+                  for q, now in sizes for end in (q.min, q.max) if end != now]

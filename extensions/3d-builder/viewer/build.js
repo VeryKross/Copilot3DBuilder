@@ -3,7 +3,7 @@ import { $, THREE, app, api, at, busy, fill, h, num, oops, segment, stage, toast
 import { forgetPublish, publishPanel } from './publish.js';
 import { assembly, moveParts, reach } from './steps.js';
 
-const view = { part: 'print', step: 0, filaments: null, layout: null, problem: null, estimate: null, freecad: null };
+const view = { part: 'print', step: 0, filaments: null, layout: null, problem: null, estimate: null, other: null };
 let bedBox = null, timer = null, visit = 0, redraw = () => {};
 export const buildBox = () => (view.part === 'print' ? bedBox : view.part === 'assemble' && app.model.steps.length ? reach(stage, app.model) : undefined);
 export const buildState = view;
@@ -28,7 +28,7 @@ export function leaveBuild() {
   for (const p of stage.parts.values()) p.node.visible = true;
   stage.explode = app.toggles.has('explode') ? 1 : 0;
 }
-export function forgetBuild() { forgetPublish(); Object.assign(view, { filaments: null, layout: null, problem: null, estimate: null, freecad: null, step: 0 }); }
+export function forgetBuild() { forgetPublish(); Object.assign(view, { filaments: null, layout: null, problem: null, estimate: null, other: null, step: 0 }); }
 
 async function show() {
   leaveBuild();
@@ -135,10 +135,20 @@ function printPanel() {
       view.estimate && estimatePanel(view.estimate),
       h('button', { onclick: (e) => busy(e.target, 'Opening…', async () => { const r = await api('POST', at('/open'), body()); toast(`Opening in ${r.opened}`); }) }, `Open in ${slicer.name}`)),
     h('h2', {}, 'Download'),
-    h('div', { class: 'stack' }, download('3mf', '3MF for printing'), download('stl', 'STL, one per part'), download('step', 'STEP for other CAD'),
-      h('button', { id: 'freecad', disabled: view.freecad?.busy, onclick: () => getFreecad().catch(oops) }, view.freecad?.busy ? 'Making it…' : 'FreeCAD with variables')),
-    h('p', { id: 'freecad-news', role: 'status' }, view.freecad?.text ?? 'The FreeCAD file has this design\'s sizes as variables, so it can be changed there too. Each size is tried in it first, which can take a few minutes.'),
+    h('div', { class: 'stack' }, download('3mf', '3MF for printing'), download('stl', 'STL, one per part'), download('step', 'STEP for other CAD')),
+    ...otherPanel(),
   ];
+}
+
+/** Files for carrying on in another program, with the one that suits this design first. */
+function otherPanel() {
+  const { app: best, why } = app.model.suits, { busy: making, text } = view.other || {}, carved = best === 'blender';
+  const button = (id, label, get, off) => h('button', { id, class: id === best ? 'suggested' : '', disabled: !!making || off, onclick: () => get().catch(oops) }, making === id ? 'Making it…' : label);
+  const both = [button('freecad', 'FreeCAD with variables', getFreecad, carved), button('blender', 'Blender file', getBlender)];
+  return [h('h2', {}, 'Carry on elsewhere'),
+    h('p', { id: 'suits' }, why, carved ? ' FreeCAD can\'t change a sculpted shape by its sizes.' : ' Its file has them as variables. Each one is tried first, which can take a few minutes.'),
+    h('div', { class: 'stack' }, carved ? both.reverse() : both),
+    h('p', { id: 'other-news', role: 'status' }, text ?? 'What you change there stays there. It doesn\'t come back to 3D Builder.')];
 }
 
 function estimatePanel(e) {
@@ -165,22 +175,30 @@ async function fetchFiles(formats) {
   toast(`Saved ${files.length > 1 ? `${files.length} files` : files[0].name}, also in the design's exports folder`);
 }
 
-/** The file with variables can take minutes, so say how it's going, and leave what came of it on screen. */
-async function getFreecad() {
-  const mine = view.freecad = { busy: true, text: 'Drawing it with variables…' };
+/** These can take minutes, so say how it's going, and leave what came of it on screen. told(result) puts it in words. */
+async function getOther(program, format, start, told) {
+  const mine = view.other = { busy: program, text: start };
   redraw();
   try {
-    const { files, variables } = await api('POST', at('/export'), body({ formats: ['fcstd'] })), kept = variables.fixed.map((f) => f.label);
-    if (view.freecad !== mine) return;
-    keep(files);
-    mine.text = `Saved ${files[0].name}, also in the design's exports folder. It matched this design in all ${variables.tried} settings tried.${variables.skipped.length ? ` ${variables.skipped.length} more couldn't be compared, as the design itself doesn't work there.` : ''}${kept.length ? ` These stay as they are: ${kept.join(', ')}.` : ''}`;
-  } catch (e) { mine.text = e.message; } finally { mine.busy = false; redraw(); }
+    const made = await api('POST', at('/export'), body({ formats: [format] }));
+    if (view.other !== mine) return;
+    keep(made.files);
+    mine.text = `Saved ${made.files[0].name}, also in the design's exports folder. ${told(made)}`;
+  } catch (e) { mine.text = e.message; } finally { mine.busy = null; redraw(); }
 }
+const getBlender = () => getOther('blender', 'blend', 'Making it in Blender. This can take a minute or two…', ({ blend }) => {
+  const finer = blend.finer.filter((f) => f.used);
+  return `It has ${blend.parts === 1 ? 'the part' : `${blend.parts} parts`} at real size, and a second scene laid out for printing.${finer.length ? ` ${finer.map((f) => f.part).join(' and ')} ${finer.length > 1 ? 'are the full-detail sculpts' : 'is the full-detail sculpt'}, not the simplified one shown here.` : ''} The "Read me" text inside explains the rest.`;
+});
+const getFreecad = () => getOther('freecad', 'fcstd', 'Drawing it with variables…', ({ variables }) => {
+  const kept = variables.fixed.map((f) => f.label);
+  return `It matched this design in all ${variables.tried} settings tried.${variables.skipped.length ? ` ${variables.skipped.length} more couldn't be compared, as the design itself doesn't work there.` : ''}${kept.length ? ` These stay as they are: ${kept.join(', ')}.` : ''}`;
+});
 export function trying({ done, of }) {
-  if (!view.freecad?.busy) return;
-  view.freecad.text = `Trying its sizes in FreeCAD: ${done} of ${of} settings…`;
-  const news = $('#freecad-news');
-  if (news) news.textContent = view.freecad.text;
+  if (view.other?.busy !== 'freecad') return;
+  view.other.text = `Trying its sizes in FreeCAD: ${done} of ${of} settings…`;
+  const news = $('#other-news');
+  if (news) news.textContent = view.other.text;
 }
 
 // ---------- assembly ----------

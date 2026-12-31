@@ -58,6 +58,14 @@ doc.Sizes.size_l = 60; doc.recompute(); print(round(Part.getShape(doc.Parts.Grou
   assert.equal(volume, '3840');
 });
 
+test('faces are merged only where the design does it, whatever FreeCAD is set to do', cad, async () => {
+  make('merging', 'Param("w", "Width", 20, 10, 60)', `def build(p):
+    two = P.makeBox(p["w"], 10, 10).fuse(P.makeBox(p["w"], 10, 10, V(p["w"], 0, 0)))
+    return Design(parts=[Part("a", "Two", two), Part("b", "One", two.translated(V(0, 50, 0)).removeSplitter())])`);
+  await save('merging');
+  assert.deepEqual(inFreecad('merging', 'print([len(Part.getShape(o).Faces) for o in doc.Parts.Group])'), ['[10, 6]']);
+});
+
 test('outlines, curves, turned shapes and tubes follow their sizes', cad, async () => {
   make('shapes', 'Param("w", "Width", 40, 30, 70), Param("h", "Height", 60, 40, 90), Param("r", "Radius", 5, 3, 7), Param("turn", "Turn", 270, 90, 350, 10, unit="°")', `def arch(p):
     w = p["w"]

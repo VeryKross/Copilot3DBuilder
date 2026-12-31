@@ -104,9 +104,10 @@ def vec(v):
     return [round(v.x, 5), round(v.y, 5), round(v.z, 5)]
 
 
-def solid_mesh(shape):
+def solid_mesh(shape, segments=False):
+    """segments keeps track of which face each triangle came from."""
     return MeshPart.meshFromShape(Shape=shape, LinearDeflection=LINEAR,
-                                  AngularDeflection=ANGULAR, Relative=False)
+                                  AngularDeflection=ANGULAR, Relative=False, Segments=segments)
 
 
 def print_placement(part):
@@ -128,6 +129,24 @@ def work_out_placement(part):
     placement = FreeCAD.Placement(V(-bb.XMin, -bb.YMin, -bb.ZMin), FreeCAD.Rotation(V(*axis), deg))
     s.translate(V(-bb.XMin, -bb.YMin, -bb.ZMin))
     return placement, [bb.XLength, bb.YLength, bb.ZLength], s
+
+
+def sculpted(part):
+    """Is its skin made of many small flat triangles, as a sculpt's is, and not of surfaces that were drawn from sizes?"""
+    if not hasattr(part, "carved"):
+        faces = part.shape.Faces
+        some = [(f.Area, len(f.Edges) == 3 and type(f.Surface).__name__ == "Plane") for f in faces[::max(1, len(faces) // 300)]]
+        part.carved = len(faces) >= 200 and sum(a for a, flat in some if flat) > sum(a for a, _ in some) / 2
+    return part.carved
+
+
+def suits(design):
+    """Which program someone would best carry on in. A single sculpted part rules out FreeCAD, as its variables would have nothing to change there."""
+    names = [q.name for q in design.parts if q.make == "print" and sculpted(q)]
+    if not names:
+        return {"app": "freecad", "why": "This design is drawn from sizes, so FreeCAD suits it best."}
+    listed = " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+    return {"app": "blender", "why": f"{listed} {'are' if len(names) > 1 else 'is'} sculpted, so Blender suits this design best."}
 
 
 def face_info(face):
@@ -232,7 +251,7 @@ def to_view(meta, params, p, design):
                       for h in part.hulls or []],
         })
     return {
-        "meta": meta, "parts": parts, "joints": [asdict(j) for j in design.joints],
+        "meta": meta, "suits": suits(design), "parts": parts, "joints": [asdict(j) for j in design.joints],
         "steps": [asdict(s) for s in design.steps], "supplies": [asdict(s) for s in design.supplies],
         "tests": [asdict(t) for t in design.tests], "grips": [asdict(g) for g in design.grips],
         "params": [{**asdict(q), "default": q.value, "value": p[q.key]} for q in params],

@@ -2,6 +2,7 @@
 import operator
 
 import FreeCAD
+import numpy as np
 import Part
 
 import build
@@ -56,25 +57,32 @@ def compare(a, b):
     """What's different about two shapes, or None. Only the outcome matters, not how each was made."""
     if b.isNull():
         return "nothing there"
-    skins = [s.tessellate(0.05)[0] for s in (a, b)]
+    skins = [s.tessellate(0.05) for s in (a, b)]
     out = []
     if a.isValid() and not b.isValid():
         out.append("not a valid solid")
     if len(a.Solids) != len(b.Solids):
         out.append(f"{len(b.Solids)} pieces instead of {len(a.Solids)}")
-    if abs(a.Volume - b.Volume) > max(0.5, a.Volume * 1e-4):
+    # FreeCAD's own sum can be 0.02% out on curved faces with a lot cut from them, so go by whichever agrees better. A real difference shows in both.
+    if min(abs(a.Volume - b.Volume), abs(inside(*skins[0]) - inside(*skins[1]))) > max(0.5, a.Volume * 1e-4):
         out.append(f"volume {b.Volume:.1f} mm³ instead of {a.Volume:.1f}")
     if abs(a.Area - b.Area) > max(0.5, a.Area * 1e-3):
         out.append(f"surface {b.Area:.1f} mm² instead of {a.Area:.1f}")
     def apart(x, y): return max(abs(getattr(x, k) - getattr(y, k)) for k in ("XMin", "XMax", "YMin", "YMax", "ZMin", "ZMax"))
     # The exact bounds of a swept skin can come out too big, and those of its facets a little small, so go by whichever agrees better.
-    outside = min(apart(a.optimalBoundingBox(), b.optimalBoundingBox()), apart(*map(around, skins)))
+    outside = min(apart(a.optimalBoundingBox(), b.optimalBoundingBox()), apart(*[around(points) for points, _ in skins]))
     if outside > CLOSE:
         out.append(f"outside off by {outside:.2f} mm")
     middle = (a.CenterOfGravity - b.CenterOfGravity).Length
     if middle > CLOSE:                  # the same size, but with something in another place
         out.append(f"weight off centre by {middle:.2f} mm")
     return ", ".join(out) or None
+
+
+def inside(points, facets):
+    """The volume inside a skin of facets."""
+    corners = np.array([(p.x, p.y, p.z) for p in points])[np.array(facets)]
+    return float(np.einsum("ij,ij->", corners[:, 0], np.cross(corners[:, 1], corners[:, 2]))) / 6
 
 
 def around(points):

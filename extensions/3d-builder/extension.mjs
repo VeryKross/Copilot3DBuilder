@@ -59,7 +59,7 @@ const handlers = {
       sizes: model.params.map(({ key, label, value, min, max, unit }) => ({ key, label, value, min, max, unit })),
       parts: model.parts.map((p) => ({ id: p.id, name: p.name, make: p.make, material: p.material, color: p.color, box: p.bbox, grams: Math.round(p.physics.mass * 10) / 10 })),
       joints: model.joints.map(({ kind, name, a, b, min, max }) => ({ kind, name, a, b, min, max })), steps: model.steps.length,
-      grips: model.grips,
+      grips: model.grips, carryOnIn: model.suits,
       openNotes: state.comments.filter((c) => c.status === 'open').map(({ id, text, targets, image, handTest }) => ({ id, text, targets, image: image && path.join(state.folder, image), handTest })),
     };
   },
@@ -74,8 +74,9 @@ const handlers = {
   save_version: (app, { design, note }) => app.call('POST /api/designs/:id/versions', design, { note }),
   finish_note: (app, { design, note, reply }) => app.call('PATCH /api/designs/:id/comments/:cid', design, { status: 'done', reply }, null, note),
   export_files: async (app, { design, formats }) => {
-    const { files, variables } = await app.call('POST /api/designs/:id/export', design, { formats });
-    return { files: files.map((f) => f.path), ...(variables && { freecad: { settingsTried: variables.tried, leftAsTheyAre: variables.fixed, notCompared: variables.skipped } }) };
+    const { files, variables, blend } = await app.call('POST /api/designs/:id/export', design, { formats });
+    return { files: files.map((f) => f.path), ...(variables && { freecad: { settingsTried: variables.tried, leftAsTheyAre: variables.fixed, notCompared: variables.skipped } }),
+      ...(blend && { blender: { parts: blend.parts, faces: blend.faces, finerSculpts: blend.finer.map(({ part, file, used, triangles }) => ({ part, file, used, triangles })) } }) };
   },
   publish_kit: async (app, { design, ...words }) => {
     const { folder, made, todo, movie } = await app.call('POST /api/designs/:id/publish', design, { words });

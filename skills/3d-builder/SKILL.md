@@ -1,6 +1,6 @@
 ---
 name: 3d-builder
-description: Design physical objects in 3D and get them ready to 3D print, using the 3D Builder canvas and FreeCAD. Use when the user wants to design, change, test, print, export or publish a 3D part, enclosure, bracket, box, hinge, gear, stand or toy; import a STEP, STL, 3MF, OBJ, SVG or DXF file; run a stress test; split a print by color for Bambu Studio or OrcaSlicer; write a listing or gather pictures and files for MakerWorld, Printables, Thingiverse, Cults, Thangs or Creality Cloud; or apply change notes from the canvas.
+description: Design physical objects in 3D and get them ready to 3D print, using the 3D Builder canvas and FreeCAD. Use when the user wants to design, change, test, print, export or publish a 3D part, enclosure, bracket, box, hinge, gear, stand or toy; import a STEP, STL, 3MF, OBJ, SVG or DXF file; run a stress test; split a print by color for Bambu Studio or OrcaSlicer; make a FreeCAD or Blender file of a design to carry on with there; write a listing or gather pictures and files for MakerWorld, Printables, Thingiverse, Cults, Thangs or Creality Cloud; or apply change notes from the canvas.
 ---
 
 # 3D Builder
@@ -17,6 +17,7 @@ Read `kit.md` in this skill's folder before writing or changing a `design.py`. I
 ## Make something new
 
 1. **Settle what matters.** You need its purpose and the sizes it must fit. Everything here is for 3D printing, so if they want it made another way, say this isn't the tool for that. Ask only about what would change the design, all at once. Otherwise pick sensible values and say what you picked.
+   - **Drawn or sculpted?** Boxes, brackets, stands, mugs and anything that has to fit are *drawn*: build them from sizes with solids, so every size stays adjustable. Creatures, figures and other organic forms are *sculpted*: a mesh is the right way, and its sliders will be few. Many designs are both, such as a figure on a drawn base, so keep those as separate parts. Don't sculpt what could be drawn, or it can't be resized later.
 2. **Create it** with `create_design`, starting from an example when one is close, then edit the returned file. The canvas reloads by itself.
 3. **Check it** with `check_design`. Fix every `fail`. Fix each `warn` or tell the user why it's acceptable.
 4. **Look at it.** Call `look` from at least `iso`, `back` and one `section`, and view the pictures. You can ask for them all at once. If parts move, look with joints part-way. Checks can't tell you that something is ugly, on the wrong side or missing.
@@ -73,9 +74,13 @@ When the user wants to publish a design or asks for a listing:
 
 They upload it themselves and pick the license. Don't do either for them. Keep the note about AI: several sites require it, and unlabeled models can be removed. If `keptUserEdits` lists a file, the user had edited it, so the new one is beside it with `-new` in its name.
 
-## Hand it on to FreeCAD
+## Hand it on to FreeCAD or Blender
 
-When the user wants to carry on in FreeCAD with adjustable sizes, use `export_files` with `fcstd`. It tries every size first, so warn them that a detailed design can take several minutes. Say which sizes were left as they are, and how many settings matched. If it's refused, see "FreeCAD with variables" in `kit.md`. When the user only needs the shape, `step` is quicker and always works.
+When the user wants to carry on in another program, `get_design` says which suits the design in `carryOnIn`, and why. That's judged from the finished shape: drawn from sizes means FreeCAD, and any sculpted part to print means Blender. Follow it unless the user asks for the other. Either way it's one-way, so say that what they change there won't come back to 3D Builder.
+
+**FreeCAD:** use `export_files` with `fcstd`. It tries every size first, so warn them that a detailed design can take several minutes. Say which sizes were left as they are, and how many settings matched. If it's refused, see "FreeCAD with variables" in `kit.md`. When the user only needs the shape, `step` is quicker and always works.
+
+**Blender:** use `export_files` with `blend`. It needs Blender 5.2 or later, and works for any design. Parts are separate objects in real millimeters, with filament colors, working joints, and a second scene laid out for printing that follows their changes. If `finerSculpts` lists a part as used, the file has the full-detail sculpt from the design's `source` folder instead of the simplified one. If one is listed as not used, it no longer matches the design, so say so. Sizes don't stay adjustable there.
 
 ## Be straight about limits
 

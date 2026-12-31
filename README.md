@@ -43,7 +43,7 @@ It runs on your own PC inside the GitHub Copilot app. Models are built with Free
 - **Go back:** choose any saved version from the version menu to look at it, then restore it. Its sizes, hand edits and imported files all come back, and anything you hadn't saved is saved first.
 - **Test:** see a stress heat map, or try it with simulated physics: open the lid, drop in marbles, tilt the table. Close fits behave as designed, so a pin with 0.2 mm around it sits still in its hole. Or [pick it up](#try-it-in-your-hand) with a simulated hand to check a handle before you print it.
 - **Print:** choose from the printers and filaments in your own Bambu Studio or OrcaSlicer. Multicolor designs get **one plate per color** by default, so the printer never stops to swap filament. For the example box on a Bambu Lab P1P that means 1 h 36 min and 56 g, instead of 4 h 11 min and 99 g on a single plate. Have a multi-tool printer? Choose **All together**.
-- **Carry on in FreeCAD:** download a file whose variables are your design's sizes. [More](#carry-on-in-freecad)
+- **Carry on elsewhere:** download a FreeCAD file whose variables are your design's sizes, or a Blender file that's ready to sculpt. It tells you which suits your design. [More](#carry-on-in-freecad-or-blender)
 - **Assemble:** follow animated assembly steps.
 - **Publish:** make a folder with listing text, pictures, a turning GIF, print files, and assembly instructions as a movie and a PDF, [ready to upload](#share-your-model) to MakerWorld, Printables, Thangs and others.
 - **Good to hold:** Copilot can try a handle in three sizes of hand, and rework it until the fingers fit. [More](#act-on-what-the-hand-finds)
@@ -55,6 +55,7 @@ It runs on your own PC inside the GitHub Copilot app. Models are built with Free
 |---|---|---|
 | GitHub Copilot app | Everything | [github.com/copilot](https://github.com/copilot) |
 | FreeCAD (tested with 26.3) | Everything | `winget install FreeCAD.FreeCAD` |
+| Blender 5.2 or later (optional) | Blender files | `winget install BlenderFoundation.Blender` |
 | Bambu Studio **or** OrcaSlicer 2.5+ | Filament choice and print estimates | `winget install Bambulab.Bambustudio` or `winget install SoftFever.OrcaSlicer` |
 | FFmpeg (optional) | Assembly movies | `winget install Gyan.FFmpeg` |
 
@@ -163,14 +164,34 @@ Two things to know before you upload:
 - **Copilot can look without you.** The app may unload the canvas while you're in another session. Pictures are then drawn by an Edge or Chrome page with no window, which closes when it's been idle for a minute and a half.
 - Copilot is told not to design weapons or copy copyrighted characters.
 
-## Carry on in FreeCAD
+## Carry on in FreeCAD or Blender
 
-In **Build it**, choose **FreeCAD with variables** under Download. Open the file in FreeCAD, select **Sizes** in the tree, and change a value: the model follows. It needs no add-on or macro, and every sketch and operation is there to edit.
+**Build it** has a file for each under **Carry on elsewhere**, and highlights the one that suits your design:
+
+- **FreeCAD** for designs drawn from sizes, such as boxes, brackets, stands and mugs.
+- **Blender** for sculpted ones, such as creatures and figures.
+
+It judges that from the finished shape, part by part. Either way it's one-way: what you change there doesn't come back to 3D Builder.
+
+### FreeCAD with variables
+
+Open the file in FreeCAD, select **Sizes** in the tree, and change a value: the model follows. It needs no add-on or macro, and every sketch and operation is there to edit.
 
 - **It's checked before you get it.** 3D Builder opens the file in a separate FreeCAD, tries both ends of every size and some combinations, and compares each part with your design. If anything differs by more than 0.05 mm, you get the reason instead of a file. That takes seconds for a simple box, and several minutes for something very detailed.
 - **Some sizes stay as they are:** counts, such as a number of hooks, and on/off switches. You're told which.
-- **It suits designs drawn from sizes,** such as boxes, brackets, stands and mugs. Sculpted ones and imported files have no sizes behind their shape, so use STEP or STL for those.
 - **Colors aren't included.** Every part arrives in FreeCAD's own gray.
+
+### Blender file
+
+This needs Blender 5.2 or later. It works for any design, and takes from a few seconds to a minute or so. Inside you'll find:
+
+- **Every part as its own closed object,** at its real size: one unit is 1 mm. Filament colors are set as materials, and creases are marked.
+- **Full detail.** If a sculpt was simplified for 3D Builder and the original is still in the design's `source` folder, you get the original.
+- **Joints that work.** Hinges and sliders move from a handle, and stop where your design does.
+- **A second scene, Print layout,** with the parts as they lie on the bed. It follows your changes, so when you're done, export from there.
+- **A "Read me" text** with the parts, sizes and assembly steps.
+
+The file is reopened and measured against your design before you get it. Sizes aren't adjustable in Blender: that's what FreeCAD is for.
 
 ## Troubleshooting
 
@@ -184,6 +205,7 @@ In **Build it**, choose **FreeCAD with variables** under Download. Open the file
 | No assembly movie | Install FFmpeg, then make the kit again. If it's somewhere unusual, set `FFMPEG` to the full path of `ffmpeg.exe`. On a PC without a graphics card it can take five minutes or more, so you may want to leave it out. |
 | "Could not launch" or "denied" the first time | Copilot needs your approval to start the extension. Approve it, then ask Copilot to "reload extensions", or start a new session. |
 | "3D Builder can't write as adjustable FreeCAD features yet" | Part of the design uses something the converter hasn't learned. Ask Copilot to look into it: it's told which part and which line, and can often draw it another way. |
+| "This needs Blender 5.2 or later" | Install or update it, then try again. If it's somewhere unusual, set the `BLENDER` environment variable to the full path of `blender.exe`. |
 | "This PC ran out of memory" | Close what you don't need, then try again. A detailed design can fill several gigabytes in FreeCAD, for each session that has it open. 3D Builder lets go of it after ten minutes without use. |
 | A version says "Without its imported files" | It was saved before 3D Builder 0.12, when versions didn't keep files you had imported, and those files have been replaced since. You can still restore the rest of it. Versions you save now keep everything. |
 | An update didn't change anything | Sessions that were already open keep running the old version. Ask Copilot to "reload extensions" and open 3D Builder again, or start a new session. The design menu shows which version is running. |
@@ -196,19 +218,20 @@ In **Build it**, choose **FreeCAD with variables** under Download. Open the file
 git clone https://github.com/VeryKross/Copilot3DBuilder
 cd Copilot3DBuilder
 npm start        # viewer at http://127.0.0.1:8791, designs in ./designs
-npm test         # needs npm install and FreeCAD; some tests also need a slicer or FFmpeg
+npm test         # needs npm install and FreeCAD; some tests also need a slicer, Blender or FFmpeg
 ```
 
 This needs Node.js 22.15 or later. `npm install && npm run vendor` refreshes the bundled browser libraries.
 
 | Folder | Holds |
 |---|---|
-| `extensions/3d-builder` | The canvas: `extension.mjs`, `server.js`. Slicers: `slicers.js`, `profiles.js`, and `opc.js` for OrcaSlicer's packed profiles. Publish kits: `publish.js` for text, `movie.js` for FFmpeg. FreeCAD files with variables: `variables.js`. Drawing without the canvas: `hidden.js` |
-| `extensions/3d-builder/engine` | FreeCAD side: building, checks, stress, the assembly PDF, and `variables.py` with `verify.py` for files with variables |
+| `extensions/3d-builder` | The canvas: `extension.mjs`, `server.js`. Slicers: `slicers.js`, `profiles.js`, and `opc.js` for OrcaSlicer's packed profiles. Publish kits: `publish.js` for text, `movie.js` for FFmpeg. Files for other programs: `variables.js` for FreeCAD, `blend.js` for Blender. Drawing without the canvas: `hidden.js` |
+| `extensions/3d-builder/engine` | FreeCAD side: building, checks, stress, the assembly PDF, `variables.py` with `verify.py` for files with variables, and `handoff.py` for Blender |
+| `extensions/3d-builder/blender` | What runs inside Blender: making a file, and measuring it |
 | `extensions/3d-builder/viewer` | Browser side |
 | `extensions/3d-builder/examples` | Example designs |
 | `skills/3d-builder` | What Copilot is taught, including the [design reference](skills/3d-builder/kit.md) |
 
 ## License
 
-[MIT](LICENSE). Bundled libraries are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). FreeCAD, Bambu Studio, OrcaSlicer and FFmpeg are separate programs with their own licenses. This project isn't affiliated with GitHub, FreeCAD, Bambu Lab or OrcaSlicer.
+[MIT](LICENSE). Bundled libraries are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). FreeCAD, Blender, Bambu Studio, OrcaSlicer and FFmpeg are separate programs with their own licenses. This project isn't affiliated with GitHub, FreeCAD, Bambu Lab or OrcaSlicer.

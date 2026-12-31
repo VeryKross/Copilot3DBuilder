@@ -15,6 +15,7 @@ import { HiddenPage } from './hidden.js';
 import { startMovie } from './movie.js';
 import { AI_NOTE, SITES, added, checklist, cleanWords, listing, summaryOf, supportsLine, todo } from './publish.js';
 import { needs } from './viewer/needs.js';
+import { makeBlend } from './blend.js';
 import { makeVariables } from './variables.js';
 import { filesIn, hasFiles, keepFiles, lastChange, putBack, readsFiles, sameFiles } from './versions.js';
 
@@ -300,6 +301,12 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
     return { file, tried, skipped, fixed: fixed.map(({ label, why }) => ({ label, why })) };
   }
 
+  /** A Blender file with every part set up to carry on with. */
+  async function withBlender(id, v) {
+    const src = await source(id, v), file = path.join(designDir(id), 'exports', `${stem(id, v)}.blend`);
+    return { file, ...(await makeBlend({ cad: checker, blender: findTools().blender, src, out: file })) };
+  }
+
   /** Have the slicer prepare the plates. saveIn is the folder to keep the project in, if any. */
   async function toProject(id, body, { slice, byColor, saveIn }) {
     const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), '3db-parts-'));
@@ -543,7 +550,7 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
       return {
         version: VERSION, updated: await newerVersion(), hand, workbench, sound,
         folder: designs, designs: await listDesigns(), examples: await fsp.readdir(EXAMPLES).catch(() => []), printers,
-        tools: { freecad: !!tools.freecad, bambu: !!tools.bambu, orca: !!tools.orca },
+        tools: { freecad: !!tools.freecad, bambu: !!tools.bambu, orca: !!tools.orca, blender: !!tools.blender },
         slicers: [tools.bambu, tools.orca].filter(Boolean).map((t) => ({ id: t.kind, name: t.name })),
         slicer: using && { id: using.id, name: using.name, problem: await using.problem() },
       };
@@ -684,8 +691,9 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
       const formats = (body.formats || []).filter((f) => ['3mf', 'stl', 'step'].includes(f)), files = [];
       if (formats.length) { const { out } = await plan(id, { ...body, formats }); files.push(...formats.flatMap((f) => out[f] || [])); }
       const variables = body.formats?.includes('fcstd') ? await locked(`${id}/variables`, () => withVariables(id, body.v)) : undefined;
-      if (variables) files.push(variables.file);
-      return { variables, files: files.map((f) => ({ name: path.basename(f), path: f, url: `/files/${id}/${encodeURIComponent(path.basename(f))}` })) };
+      const blend = body.formats?.includes('blend') ? await locked(`${id}/blend`, () => withBlender(id, body.v)) : undefined;
+      files.push(...[variables, blend].filter(Boolean).map((made) => made.file));
+      return { variables, blend, files: files.map((f) => ({ name: path.basename(f), path: f, url: `/files/${id}/${encodeURIComponent(path.basename(f))}` })) };
     },
     'POST /api/designs/:id/slice': (id, body) => estimate(id, body),
     'POST /api/designs/:id/open': async (id, body) => {

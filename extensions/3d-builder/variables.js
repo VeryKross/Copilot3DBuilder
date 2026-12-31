@@ -52,11 +52,11 @@ export async function makeVariables({ worker, src, out, said = () => {} }) {
   const until = Date.now() + LIMIT, tmp = await fsp.mkdtemp(path.join(os.tmpdir(), '3db-fcstd-')), file = path.join(tmp, 'model.FCStd');
   const ask = async (who, op, args) => {
     try { return await who.call(op, args, Math.max(until - Date.now(), 1000)); } catch (e) {
-      if (Date.now() >= until - 1000) throw refusal([{ kind: 'slow', what: 'the time limit' }]);
+      if (Date.now() >= until - 1000) throw Object.assign(refusal([{ kind: 'slow', what: 'the time limit' }]), { final: true });
       throw e;
     }
   };
-  const attempt = async (how = {}) => {
+  const attempt = async (how) => {
     const maker = worker();
     let made;
     try { made = await ask(maker, 'variables', { ...src, out: file, ...how }); } finally { maker.stop(); }
@@ -75,20 +75,26 @@ export async function makeVariables({ worker, src, out, said = () => {} }) {
           if (r.flips) flips ??= next.values;
           broke ||= !!r.broke;
           if (r.skipped) skipped.push(r.skipped);
-          if (!i && (r.problems.length || r.skipped)) hopeless = true;       // wrong from the start, so the rest won't tell more
+          // Wrong from the start, or sure to be made again another way, so the rest won't tell more.
+          if ((!i && (r.problems.length || r.skipped)) || (r.broke && how.tidy !== false)) hopeless = true;
           said(++done, of);
         }
       }));
     } finally { for (const one of team) one.stop(); }
     if (skipped.some((s) => s.startsWith(`${cases[0].name}:`))) throw Object.assign(new Error('This design has a part that isn\'t a sound solid, so there\'s nothing to compare a FreeCAD file with. See the checks on the Design tab.'), { status: 422, detail: skipped[0] });
-    return { fixed: made.fixed, tried: of - skipped.length, skipped, problems, flips, broke };
+    return { fixed: made.fixed, tried: of - skipped.length, skipped, problems, flips, broke, off: hopeless ? Infinity : problems.length };
   };
   try {
-    let made = await attempt();
+    const how = {};
+    let made = await attempt(how), last = made;
     // Something that's switched off by its size now, such as a corner radius of zero, was never drawn. Drawing it at a size where it's there may cover both.
     // And merging faces after a join can break a good shape.
-    for (const how of [made.flips && Object.keys(made.flips).length && { shape: made.flips }, made.broke && { tidy: false }]) {
-      if (how && made.problems.length) made = await attempt(how).then((again) => (again.problems.length ? made : again), () => made);
+    while (made.problems.length) {
+      if (last.broke && how.tidy !== false) how.tidy = false;
+      else if (last.flips && Object.keys(last.flips).length && !how.shape) how.shape = last.flips;
+      else break;
+      try { last = await attempt(how); } catch (e) { if (e.final || e.status !== 422) throw e; break; }       // out of time or memory is what the user should hear
+      if (last.off < made.off || !last.problems.length) made = last;
     }
     if (made.problems.length) throw refusal(made.problems);
     await fsp.mkdir(path.dirname(out), { recursive: true });

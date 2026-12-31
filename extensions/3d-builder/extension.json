@@ -27,7 +27,7 @@
         },
         {
           "name": "get_design",
-          "description": "Read a design's sizes, parts, open change notes (with image paths), hand edits, versions and print settings.",
+          "description": "Read a design's sizes, parts, open change notes (with image paths), hand edits, versions and print settings, and whether FreeCAD or Blender suits it best for carrying on elsewhere.",
           "inputSchema": { "type": "object", "properties": { "design": { "type": "string" } }, "required": ["design"] }
         },
         {
@@ -105,8 +105,8 @@
         },
         {
           "name": "export_files",
-          "description": "Write files to the design's exports folder and return their paths. fcstd is a FreeCAD file whose variables are the design's sizes. Every size is tried in it first, which can take several minutes. If any part can't be converted, or the file doesn't match the design at some size, nothing is saved and the error says what stopped it and where.",
-          "inputSchema": { "type": "object", "properties": { "design": { "type": "string" }, "formats": { "type": "array", "items": { "type": "string", "enum": ["3mf", "stl", "step", "fcstd"] } } }, "required": ["design", "formats"] }
+          "description": "Write files to the design's exports folder and return their paths. fcstd is a FreeCAD file whose variables are the design's sizes. Every size is tried in it first, which can take several minutes. If any part can't be converted, or the file doesn't match the design at some size, nothing is saved and the error says what stopped it and where. blend is a Blender file (needs Blender 5.2 or later) with every part, material and joint set up, for carrying on there. get_design's carryOnIn says which of the two suits a design.",
+          "inputSchema": { "type": "object", "properties": { "design": { "type": "string" }, "formats": { "type": "array", "items": { "type": "string", "enum": ["3mf", "stl", "step", "fcstd", "blend"] } } }, "required": ["design", "formats"] }
         },
         {
           "name": "publish_kit",

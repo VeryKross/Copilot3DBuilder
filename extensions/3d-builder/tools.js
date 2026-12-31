@@ -50,6 +50,16 @@ function ffmpeg() {
   return first([...(env.PATH || env.Path || '').split(path.delimiter), ...usual].filter(Boolean).map((dir) => path.join(dir.replace(/^"|"$/g, ''), exe)));
 }
 
+/** Optional: only a Blender file needs it, and that takes 5.2 or later. A copy whose folder doesn't tell is asked when it's used. */
+function blender() {
+  if (env.BLENDER) return first([env.BLENDER]);
+  if (mac) return first(['/Applications/Blender.app/Contents/MacOS/Blender']);
+  const recent = (n) => { const [a, b = 0] = version(n); return a > 5 || (a === 5 && b >= 2); };
+  return first([env.ProgramFiles, env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Programs')].filter(Boolean).map((root) => path.join(root, 'Blender Foundation'))
+    .flatMap((dir) => list(dir).filter((n) => /^Blender/i.test(n) && recent(n)).sort(newest).map((n) => path.join(dir, n, 'blender.exe')))
+    .concat([env['ProgramFiles(x86)'] && path.join(env['ProgramFiles(x86)'], 'Steam', 'steamapps', 'common', 'Blender', 'blender.exe')]));
+}
+
 /** Draws pictures when the canvas isn't on screen. Edge comes with Windows. */
 function browser() {
   if (env.BUILDER_BROWSER) return first([env.BUILDER_BROWSER]);
@@ -58,7 +68,7 @@ function browser() {
 }
 
 /** Looked up each time so installing something doesn't need a restart. */
-export const findTools = () => ({ freecad: freecad(), bambu: bambu(), orca: orca(), ffmpeg: ffmpeg(), browser: browser() });
+export const findTools = () => ({ freecad: freecad(), bambu: bambu(), orca: orca(), blender: blender(), ffmpeg: ffmpeg(), browser: browser() });
 
 /** Choices that apply to every design, kept outside the plugin so updates don't reset them. */
 export const settingsFile = () => path.join(env.COPILOT_HOME || path.join(home, '.copilot'), 'extensions', '3d-builder', 'artifacts', 'settings.json');
