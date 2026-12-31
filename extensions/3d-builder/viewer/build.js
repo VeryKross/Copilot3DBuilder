@@ -135,19 +135,18 @@ function printPanel() {
       view.estimate && estimatePanel(view.estimate),
       h('button', { onclick: (e) => busy(e.target, 'Opening…', async () => { const r = await api('POST', at('/open'), body()); toast(`Opening in ${r.opened}`); }) }, `Open in ${slicer.name}`)),
     h('h2', {}, 'Download'),
-    h('div', { class: 'stack' }, download('3mf', '3MF for printing'), download('stl', 'STL, one per part'), download('step', 'STEP for other CAD')),
+    h('div', { class: 'stack' }, download('3mf', '3MF for printing'), download('stl', 'STL, one per part'), app.model.madeIn === 'freecad' && download('step', 'STEP for other CAD')),
     ...otherPanel(),
   ];
 }
 
-/** Files for carrying on in another program, with the one that suits this design first. */
+/** A file for carrying on in the program this design belongs in. A sculpt that was made in FreeCAD, as older ones are, still belongs in Blender. */
 function otherPanel() {
-  const { app: best, why } = app.model.suits, { busy: making, text } = view.other || {}, carved = best === 'blender';
-  const button = (id, label, get, off) => h('button', { id, class: id === best ? 'suggested' : '', disabled: !!making || off, onclick: () => get().catch(oops) }, making === id ? 'Making it…' : label);
-  const both = [button('freecad', 'FreeCAD with variables', getFreecad, carved), button('blender', 'Blender file', getBlender)];
+  const { busy: making, text } = view.other || {}, blender = app.model.madeIn === 'blender' || app.model.suits.app === 'blender';
+  const [id, label, get] = blender ? ['blender', 'Blender file', getBlender] : ['freecad', 'FreeCAD with variables', getFreecad];
   return [h('h2', {}, 'Carry on elsewhere'),
-    h('p', { id: 'suits' }, why, carved ? ' FreeCAD can\'t change a sculpted shape by its sizes.' : ' Its file has them as variables. Each one is tried first, which can take a few minutes.'),
-    h('div', { class: 'stack' }, carved ? both.reverse() : both),
+    h('p', { id: 'suits' }, blender ? 'Every part, material and joint, ready to work on in Blender.' : 'This design\'s sizes become variables in FreeCAD. Each one is tried first, which can take a few minutes.'),
+    h('div', { class: 'stack' }, h('button', { id, disabled: !!making, onclick: () => get().catch(oops) }, making ? 'Making it…' : label)),
     h('p', { id: 'other-news', role: 'status' }, text ?? 'What you change there stays there. It doesn\'t come back to 3D Builder.')];
 }
 

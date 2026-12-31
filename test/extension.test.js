@@ -54,9 +54,31 @@ test('Copilot can create, check, test, save and export a design', cad, async () 
   assert.ok(stress.safetyMargin > 3);
   assert.equal((await act('save_version', { design: id, note: 'First' })).v, 1);
   for (const f of (await act('export_files', { design: id, formats: ['3mf', 'step'] })).files) assert.ok(fs.statSync(f).size > 1000);
-  const other = await act('create_design', { name: 'Measured' });
+  const other = await act('create_design', { name: 'Measured', tool: 'freecad', why: 'It is a plain block.' });
   fs.writeFileSync(other.file, 'from kit import *\nPARAMS = [Param("w", "Width", 20, 10, 60)]\ndef build(p):\n    b = box(0, 0, 0, p["w"], 20, 5)\n    return Design(parts=[Part("a", "Block", fuse(b, box(0, 0, 4, b.BoundBox.XMax, 5, 9)))])\n');
   await assert.rejects(act('export_files', { design: other.id, formats: ['fcstd'] }), (err) => /didn't match/.test(err.message) && /build\(\) line 5 uses a finished shape's BoundBox/.test(err.message), 'Copilot is told what to fix');
+});
+
+test('the program is decided before a design is made, and Copilot is told when it no longer suits', cad, async () => {
+  await assert.rejects(act('create_design', { name: 'Undecided' }), /Decide first how it's made/);
+  await assert.rejects(act('create_design', { name: 'Undecided', tool: 'blender', why: ' ' }), /in one sentence for the user/);
+  const { id, file, madeIn } = await act('create_design', { name: 'Decided', tool: 'freecad', why: 'It has to "fit".' });
+  assert.equal(madeIn, 'FreeCAD');
+  const { madeIn: made, because, suits } = await act('get_design', { design: id });
+  assert.deepEqual([made, because, suits.app], ['freecad', 'It has to "fit".', 'freecad']);
+  assert.ok(!(await act('check_design', { design: id })).some((c) => c.level === 'note'));
+  fs.writeFileSync(file, `import math
+import Part as P
+from kit import *
+PARAMS = []
+def build(p):
+    at = lambda i, j: V(9 * math.sin(math.pi * j / 16) * math.cos(math.pi * i / 8), 9 * math.sin(math.pi * j / 16) * math.sin(math.pi * i / 8), 9 * math.cos(math.pi * j / 16))
+    tris = [t for i in range(16) for j in range(16) for t in ([(at(i, j), at(i, j + 1), at(i + 1, j + 1))] if j < 15 else []) + ([(at(i, j), at(i + 1, j + 1), at(i + 1, j))] if j else [])]
+    ball = P.makeSolid(P.makeShell([P.Face(P.makePolygon([*t, t[0]])) for t in tris]))
+    return Design(parts=[Part("a", "Pebble", ball)])
+`);
+  const note = (await act('check_design', { design: id })).find((c) => c.level === 'note');
+  assert.match(note.detail, /Pebble is sculpted, so Blender suits this design best\. It's made in FreeCAD\..*switch_tool/);
 });
 
 /** Listens like a canvas page. answer(event) gives what it sends back for a picture; nothing means it never answers. */
@@ -114,7 +136,7 @@ test('Copilot can try a design in a hand, and checks do it only for designs that
   const before = asked.length, file = path.join(project, 'designs', 'my-hooks', 'design.py'), was = fs.readFileSync(file, 'utf8');
   assert.ok(!(await act('check_design', { design: 'my-hooks' })).some((c) => /hand/.test(c.title)));
   assert.equal(asked.length, before, 'nothing to try');
-  const { id, file: held } = await act('create_design', { name: 'Held' });
+  const { id, file: held } = await act('create_design', { name: 'Held', tool: 'freecad', why: 'It is a plain handle.' });
   fs.writeFileSync(held, 'from kit import *\nPARAMS = []\ndef build(p):\n    return Design(parts=[Part("bar", "Bar", cyl((0, 0, 0), (0, 0, 1), 12, 90))], grips=[Grip("Bar", "bar", at=(0, 0, 45))])\n');
   assert.deepEqual((await act('check_design', { design: id })).at(-1), { level: 'warn', title: 'Handle doesn\'t suit every hand', detail: 'Too short.' });
   assert.equal(fs.readFileSync(file, 'utf8'), was);

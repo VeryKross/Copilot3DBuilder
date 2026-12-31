@@ -19,14 +19,17 @@ const describe = (e) => {
   return size[e.op]();
 };
 
-export const editOptions = (rerender) => [
-  segment('Edit', Object.entries(FIELDS).map(([k, f]) => [k, f.label]), op, (k) => { op = k; closeEdit(); rerender(); }),
-  h('span', {}, op === 'push' ? 'Click a flat face to move it.' : op === 'round' ? 'Click a face to round its edges.' : 'Click where it should go.'),
-];
+/** On a design made in Blender, a face isn't something that can be moved or rounded. */
+const FACES = ['push', 'round'], meshes = () => app.model?.madeIn === 'blender';
+export function editOptions(rerender) {
+  if (meshes() && FACES.includes(op)) op = 'hole';
+  return [segment('Edit', Object.entries(FIELDS).filter(([k]) => !meshes() || !FACES.includes(k)).map(([k, f]) => [k, f.label]), op, (k) => { op = k; closeEdit(); rerender(); }),
+  h('span', {}, op === 'push' ? 'Click a flat face to move it.' : op === 'round' ? 'Click a face to round its edges.' : 'Click where it should go.'),];
+}
 
 export function clickEdit(hit, x, y) {
   if (!hit) return closeEdit();
-  if (hit.info.kind === 'Mesh') return banner('', 'This imported mesh is too detailed to edit by hand.');
+  if (hit.info.kind === 'Mesh' && !meshes()) return banner('', 'This imported mesh is too detailed to edit by hand.');
   stage.highlight(hit.part, hit.face);
   const snap = (v) => Math.round(v * 2) / 2;
   const n = hit.info.normal, p = hit.local.toArray();

@@ -1,4 +1,6 @@
-# Writing design.py
+# Designs made in FreeCAD
+
+For anything drawn from sizes. If any part to print is sculpted, use `blender-kit.md` instead.
 
 Units are millimetres and degrees. Z is up. The front faces -Y.
 
@@ -6,6 +8,9 @@ Units are millimetres and degrees. Z is up. The front faces -Y.
 from kit import *
 
 META = {"title": "Pen cup", "description": "Desk cup with a drain hole."}
+
+MADE_IN = "freecad"
+BECAUSE = "It's drawn from sizes, so all of them stay adjustable."      # one sentence, which the user can see
 
 PARAMS = [
     Param("size", "Diameter", 70, 40, 120),                        # key, label, value, min, max

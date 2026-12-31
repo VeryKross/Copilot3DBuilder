@@ -30,7 +30,11 @@ export const SITES = [
 ];
 
 export const WORDS = { title: 120, summary: 120, description: 10_000, tips: 4000, ai: 1500 };   // longest each may be
-export const AI_NOTE = 'The CAD model was written with AI: GitHub Copilot, using FreeCAD through the 3D Builder plugin. The pictures are renders of the actual model.';
+/** How AI was used, by the program a design is made in. */
+export const AI_NOTES = {
+  freecad: 'The CAD model was written with AI: GitHub Copilot, using FreeCAD through the 3D Builder plugin. The pictures are renders of the actual model.',
+  blender: 'The model was sculpted with AI: GitHub Copilot, using Blender through the 3D Builder plugin. The pictures are renders of the actual model.',
+};
 
 /** Tidy what came from the panel or from Copilot. Only the fields given are returned. */
 export function cleanWords(from = {}) {

@@ -52,8 +52,11 @@ function show(model) {
   leaveStress();
   forgetBuild();
   stage.setModel(model);
-  if (app.active === 'stress') enterStress(refreshStress);
+  if (app.active === 'stress' && model.madeIn === 'blender') setTool('look');
+  else if (app.active === 'stress') enterStress(refreshStress);
   document.title = `${model.meta.title || app.id} · 3D Builder`;
+  const program = model.madeIn === 'blender' ? 'Blender' : 'FreeCAD';
+  Object.assign($('#made'), { hidden: false, textContent: program, title: `Made in ${program}. ${model.because || model.suits.why}` });
   runChecks();
 }
 
@@ -289,7 +292,7 @@ async function enterTab(tab) {
   if (tab === 'design') {
     stage.pose();
     stage.setSection(app.toggles.has('section') ? app.section : null);
-    setTool(app.tool);
+    setTool(app.tool === 'stress' && app.model?.madeIn === 'blender' ? 'look' : app.tool);
   } else {
     stage.setSection(null);
     setTool('look', false);
@@ -331,7 +334,7 @@ function renderTools() {
   if (app.tab === 'design') {
     const movable = Object.keys(stage.joints).length > 0;
     bar.replaceChildren(
-      ...Object.entries(TOOLS).map(([k, label]) => press(label, app.active === k, () => { setTool(k); renderTools(); stage.invalidate(); })),
+      ...Object.entries(TOOLS).filter(([k]) => k !== 'stress' || app.model?.madeIn !== 'blender').map(([k, label]) => press(label, app.active === k, () => { setTool(k); renderTools(); stage.invalidate(); })),
       ...Object.entries(TOGGLES).filter(([k]) => k !== 'move' || movable).map(([k, label]) => press(label, app.toggles.has(k), () => {
         if (!app.toggles.delete(k)) app.toggles.add(k);
         if (k === 'explode') stage.explode = app.toggles.has(k) ? 1 : 0;

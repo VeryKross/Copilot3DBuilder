@@ -4,13 +4,17 @@ Describe an object, and Copilot designs it in the 3D Builder canvas next to your
 
 ![A blue box with an orange lid turning around while the lid opens and closes](docs/images/orbit.gif)
 
-It runs on your own PC inside the GitHub Copilot app. Models are built with FreeCAD, and prints are prepared with Bambu Studio or OrcaSlicer, whichever you use.
+It runs on your own PC inside the GitHub Copilot app. Models are made in FreeCAD or Blender, whichever suits them, and prints are prepared with Bambu Studio or OrcaSlicer, whichever you use.
 
 ## See it
 
 **Design:** drag the sizes, move the parts, measure, slice through or leave a note for Copilot.
 
 ![Design view: a blue box with its orange lid part open, beside sliders for width, depth, height and wall thickness](docs/images/design.png)
+
+**Sculpt:** creatures and figures are made in Blender, and the parts that have to fit keep their sliders.
+
+![Design view: a sculpted owl with feathered chest and folded wings on a brown stand, beside sliders for card width, slot thickness and lean](docs/images/sculpt.png)
 
 **Stress test:** see where a part would bend or break. Here, 5 kg of books sit on the lid.
 
@@ -38,12 +42,13 @@ It runs on your own PC inside the GitHub Copilot app. Models are built with Free
 
 ## What it does
 
+- **Pick the right tool:** Copilot decides first whether a design belongs in FreeCAD or Blender, and tells you why. [More](#freecad-or-blender)
 - **Design:** Copilot writes models with named sizes you can drag. Measure, slice through, pull apart, edit by hand, or click a spot and leave a note for Copilot to act on.
 - **Import:** drop in a STEP, STL, 3MF, OBJ, SVG or DXF file.
 - **Go back:** choose any saved version from the version menu to look at it, then restore it. Its sizes, hand edits and imported files all come back, and anything you hadn't saved is saved first.
-- **Test:** see a stress heat map, or try it with simulated physics: open the lid, drop in marbles, tilt the table. Close fits behave as designed, so a pin with 0.2 mm around it sits still in its hole. Or [pick it up](#try-it-in-your-hand) with a simulated hand to check a handle before you print it.
+- **Test:** see a stress heat map (for designs made in FreeCAD), or try it with simulated physics: open the lid, drop in marbles, tilt the table. Close fits behave as designed, so a pin with 0.2 mm around it sits still in its hole. Or [pick it up](#try-it-in-your-hand) with a simulated hand to check a handle before you print it.
 - **Print:** choose from the printers and filaments in your own Bambu Studio or OrcaSlicer. Multicolor designs get **one plate per color** by default, so the printer never stops to swap filament. For the example box on a Bambu Lab P1P that means 1 h 36 min and 56 g, instead of 4 h 11 min and 99 g on a single plate. Have a multi-tool printer? Choose **All together**.
-- **Carry on elsewhere:** download a FreeCAD file whose variables are your design's sizes, or a Blender file that's ready to sculpt. It tells you which suits your design. [More](#carry-on-in-freecad-or-blender)
+- **Carry on elsewhere:** download a FreeCAD file whose variables are your design's sizes, or a Blender file with every part set up. [More](#carry-on-by-yourself)
 - **Assemble:** follow animated assembly steps.
 - **Publish:** make a folder with listing text, pictures, a turning GIF, print files, and assembly instructions as a movie and a PDF, [ready to upload](#share-your-model) to MakerWorld, Printables, Thangs and others.
 - **Good to hold:** Copilot can try a handle in three sizes of hand, and rework it until the fingers fit. [More](#act-on-what-the-hand-finds)
@@ -54,8 +59,8 @@ It runs on your own PC inside the GitHub Copilot app. Models are built with Free
 | | Needed for | Get it |
 |---|---|---|
 | GitHub Copilot app | Everything | [github.com/copilot](https://github.com/copilot) |
-| FreeCAD (tested with 26.3) | Everything | `winget install FreeCAD.FreeCAD` |
-| Blender 5.2 or later (optional) | Blender files | `winget install BlenderFoundation.Blender` |
+| FreeCAD (tested with 26.3) | Everything except sculpting | `winget install FreeCAD.FreeCAD` |
+| Blender 5.2 or later (optional) | Sculpted designs and Blender files | `winget install BlenderFoundation.Blender` |
 | Bambu Studio **or** OrcaSlicer 2.5+ | Filament choice and print estimates | `winget install Bambulab.Bambustudio` or `winget install SoftFever.OrcaSlicer` |
 | FFmpeg (optional) | Assembly movies | `winget install Gyan.FFmpeg` |
 
@@ -164,14 +169,26 @@ Two things to know before you upload:
 - **Copilot can look without you.** The app may unload the canvas while you're in another session. Pictures are then drawn by an Edge or Chrome page with no window, which closes when it's been idle for a minute and a half.
 - Copilot is told not to design weapons or copy copyrighted characters.
 
-## Carry on in FreeCAD or Blender
+## FreeCAD or Blender?
 
-**Build it** has a file for each under **Carry on elsewhere**, and highlights the one that suits your design:
+Every design is made in one of them, from start to finish. Copilot decides before it begins, and tells you why. The choice is shown next to the design's name, and pointing at it gives the reason. If you'd rather have the other, just say so.
 
-- **FreeCAD** for designs drawn from sizes, such as boxes, brackets, stands and mugs.
-- **Blender** for sculpted ones, such as creatures and figures.
+| | Made in FreeCAD | Made in Blender |
+|---|---|---|
+| Suits | Boxes, brackets, stands, mugs, hinges: anything mechanical, or that has to fit or be resized | Creatures, figures and other organic shapes, with the plain parts that go with them |
+| Sizes | All adjustable | Adjustable on the plain parts. A sculpt has few |
+| Detail | Exact curves. Detailed meshes are simplified | A million triangles is fine |
+| Hand edits | Holes, posts, blocks, pockets, moving and rounding faces | Holes, posts, blocks and pockets |
+| Stress test | Yes | No |
+| Files | 3MF, STL, STEP, FreeCAD with variables | 3MF, STL, Blender |
 
-It judges that from the finished shape, part by part. Either way it's one-way: what you change there doesn't come back to 3D Builder.
+If a change means a design no longer belongs where it is, such as adding a sculpted figure to a plain stand, Copilot tells you and makes it again in the other one. The old design is saved as a version first, so you can go back.
+
+Files you drop in are sorted the same way: STEP, SVG and DXF open in FreeCAD, and detailed meshes in Blender. Sculpted designs from before 3D Builder 0.15 were made in FreeCAD, and keep working there.
+
+## Carry on by yourself
+
+**Build it** has a file for the program your design is made in, under **Carry on elsewhere**. It's one-way: what you change there doesn't come back to 3D Builder.
 
 ### FreeCAD with variables
 
@@ -183,15 +200,15 @@ Open the file in FreeCAD, select **Sizes** in the tree, and change a value: the 
 
 ### Blender file
 
-This needs Blender 5.2 or later. It works for any design, and takes from a few seconds to a minute or so. Inside you'll find:
+This takes from a few seconds to a minute or so. Inside you'll find:
 
 - **Every part as its own closed object,** at its real size: one unit is 1 mm. Filament colors are set as materials, and creases are marked.
-- **Full detail.** If a sculpt was simplified for 3D Builder and the original is still in the design's `source` folder, you get the original.
+- **Full detail.** For older sculpts that were simplified for FreeCAD, you get the original if it's still in the design's `source` folder.
 - **Joints that work.** Hinges and sliders move from a handle, and stop where your design does.
 - **A second scene, Print layout,** with the parts as they lie on the bed. It follows your changes, so when you're done, export from there.
 - **A "Read me" text** with the parts, sizes and assembly steps.
 
-The file is reopened and measured against your design before you get it. Sizes aren't adjustable in Blender: that's what FreeCAD is for.
+The file is reopened and measured against your design before you get it. Its sizes aren't adjustable there. You can ask Copilot for a Blender file of a FreeCAD design too, say to render it.
 
 ## Troubleshooting
 
@@ -226,11 +243,11 @@ This needs Node.js 22.15 or later. `npm install && npm run vendor` refreshes the
 | Folder | Holds |
 |---|---|
 | `extensions/3d-builder` | The canvas: `extension.mjs`, `server.js`. Slicers: `slicers.js`, `profiles.js`, and `opc.js` for OrcaSlicer's packed profiles. Publish kits: `publish.js` for text, `movie.js` for FFmpeg. Files for other programs: `variables.js` for FreeCAD, `blend.js` for Blender. Drawing without the canvas: `hidden.js` |
-| `extensions/3d-builder/engine` | FreeCAD side: building, checks, stress, the assembly PDF, `variables.py` with `verify.py` for files with variables, and `handoff.py` for Blender |
-| `extensions/3d-builder/blender` | What runs inside Blender: making a file, and measuring it |
+| `extensions/3d-builder/engine` | Building and checking a design, whichever program makes it: `build.py`, `printing.py`, `parts.py`. FreeCAD's side: `shapes.py`, `kit.py`, `edits.py`, stress, the assembly PDF, and `variables.py` for files with variables |
+| `extensions/3d-builder/blender` | Blender's side: its own `shapes.py`, `kit.py` and `edits.py`, and `make.py` with `check.py` for Blender files |
 | `extensions/3d-builder/viewer` | Browser side |
 | `extensions/3d-builder/examples` | Example designs |
-| `skills/3d-builder` | What Copilot is taught, including the [design reference](skills/3d-builder/kit.md) |
+| `skills/3d-builder` | What Copilot is taught, including the design references for [FreeCAD](skills/3d-builder/kit.md) and [Blender](skills/3d-builder/blender-kit.md) |
 
 ## License
 

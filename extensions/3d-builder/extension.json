@@ -17,8 +17,8 @@
         { "name": "list_designs", "description": "List designs, bundled examples, the designs folder, whether FreeCAD and a slicer were found, and which slicer and printer are in use." },
         {
           "name": "create_design",
-          "description": "Create a design folder with a starter design.py, or a copy of an example, and show it. Returns the file to edit.",
-          "inputSchema": { "type": "object", "properties": { "name": { "type": "string" }, "example": { "type": "string", "description": "Example to copy, from list_designs." } }, "required": ["name"] }
+          "description": "Create a design folder with a starter design.py, or a copy of an example, and show it. Returns the file to edit. Decide first which program makes it, as the whole design is built in that one: freecad for anything mechanical, or that has to fit or be resized; blender if any part to print is sculpted, such as a creature or figure, including the plain parts that go with it.",
+          "inputSchema": { "type": "object", "properties": { "name": { "type": "string" }, "tool": { "type": "string", "enum": ["freecad", "blender"], "description": "What the design is made in. Required, unless copying an example." }, "why": { "type": "string", "description": "One sentence for the user on why that program suits it. Required with tool." }, "example": { "type": "string", "description": "Example to copy, from list_designs." } }, "required": ["name"] }
         },
         {
           "name": "show_design",
@@ -27,8 +27,13 @@
         },
         {
           "name": "get_design",
-          "description": "Read a design's sizes, parts, open change notes (with image paths), hand edits, versions and print settings, and whether FreeCAD or Blender suits it best for carrying on elsewhere.",
+          "description": "Read a design's sizes, parts, open change notes (with image paths), hand edits, versions and print settings, which program it's made in and why (madeIn, because), and which one suits it as it is now (suits).",
           "inputSchema": { "type": "object", "properties": { "design": { "type": "string" } }, "required": ["design"] }
+        },
+        {
+          "name": "switch_tool",
+          "description": "Replace a design with one made in the other program, when a change means it no longer suits the one it's in. First write the whole design again for the other program, as a .py file next to design.py with MADE_IN set, folding in any hand edits. This builds it, keeps the old design as a version the user can restore, and puts the new one in its place. If it doesn't build, nothing changes. Tell the user before you do this.",
+          "inputSchema": { "type": "object", "properties": { "design": { "type": "string" }, "file": { "type": "string", "description": "Name of the new file in the design's folder, such as design-blender.py. It becomes design.py." } }, "required": ["design", "file"] }
         },
         {
           "name": "check_design",
@@ -52,7 +57,7 @@
         },
         {
           "name": "stress_test",
-          "description": "Estimate stress in one part under a steady load. Returns peak stress in MPa, safety margin and bending in mm.",
+          "description": "Estimate stress in one part under a steady load. Returns peak stress in MPa, safety margin and bending in mm. Only for designs made in FreeCAD.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -105,7 +110,7 @@
         },
         {
           "name": "export_files",
-          "description": "Write files to the design's exports folder and return their paths. fcstd is a FreeCAD file whose variables are the design's sizes. Every size is tried in it first, which can take several minutes. If any part can't be converted, or the file doesn't match the design at some size, nothing is saved and the error says what stopped it and where. blend is a Blender file (needs Blender 5.2 or later) with every part, material and joint set up, for carrying on there. get_design's carryOnIn says which of the two suits a design.",
+          "description": "Write files to the design's exports folder and return their paths. fcstd is a FreeCAD file whose variables are the design's sizes. Every size is tried in it first, which can take several minutes. If any part can't be converted, or the file doesn't match the design at some size, nothing is saved and the error says what stopped it and where. blend is a Blender file (needs Blender 5.2 or later) with every part, material and joint set up, for carrying on there. Offer fcstd for a design made in FreeCAD and blend for one made in Blender. step and fcstd aren't possible for one made in Blender.",
           "inputSchema": { "type": "object", "properties": { "design": { "type": "string" }, "formats": { "type": "array", "items": { "type": "string", "enum": ["3mf", "stl", "step", "fcstd", "blend"] } } }, "required": ["design", "formats"] }
         },
         {

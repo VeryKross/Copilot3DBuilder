@@ -41,8 +41,9 @@ const handlers = {
     return { folder, designs, examples, tools, slicer: slicer?.name ?? null, slicerProblem: slicer?.problem ?? undefined, printer: printers[0]?.name };
   },
   choose_slicer: (app, { slicer }) => app.call('PUT /api/slicer', { slicer }),
-  create_design: async (app, { name, example }) => {
-    const made = await app.call('POST /api/designs', { name, example });
+  create_design: async (app, { name, example, tool, why }) => {
+    if (!example && !(tool && why?.trim())) throw new Error('Decide first how it\'s made. Give tool ("freecad" for anything mechanical or that has to fit or be resized, "blender" if any part to print is sculpted) and why, in one sentence for the user.');
+    const made = await app.call('POST /api/designs', { name, example, tool, why });
     app.emit({ type: 'show', id: made.id });
     return made;
   },
@@ -59,11 +60,16 @@ const handlers = {
       sizes: model.params.map(({ key, label, value, min, max, unit }) => ({ key, label, value, min, max, unit })),
       parts: model.parts.map((p) => ({ id: p.id, name: p.name, make: p.make, material: p.material, color: p.color, box: p.bbox, grams: Math.round(p.physics.mass * 10) / 10 })),
       joints: model.joints.map(({ kind, name, a, b, min, max }) => ({ kind, name, a, b, min, max })), steps: model.steps.length,
-      grips: model.grips, carryOnIn: model.suits,
+      grips: model.grips, madeIn: model.madeIn, because: model.because || undefined, suits: model.suits,
       openNotes: state.comments.filter((c) => c.status === 'open').map(({ id, text, targets, image, handTest }) => ({ id, text, targets, image: image && path.join(state.folder, image), handTest })),
     };
   },
-  check_design: (app, { design }) => app.call('POST /api/designs/:id/check', design, {}),
+  check_design: async (app, { design }) => {
+    const checks = await app.call('POST /api/designs/:id/check', design, {}), { madeIn, suits } = await app.call('GET /api/designs/:id/model', design, {}, new URLSearchParams());
+    return madeIn === suits.app ? checks : [...checks, { level: 'note', title: 'Made in the other program',
+      detail: `${suits.why} It's made in ${madeIn === 'blender' ? 'Blender' : 'FreeCAD'}. If the change you're making brought this about, tell the user and recreate it with switch_tool. If it was already like this, mention it at most once and leave it.` }];
+  },
+  switch_tool: (app, { design, file }) => app.call('POST /api/designs/:id/switch', design, { file }),
   look: (app, { design, ...options }) => app.picture(design, options),
   stress_test: async (app, { design, ...test }) => {
     const { peak, peakAt, factor, bend, strength, material } = await app.call('POST /api/designs/:id/stress', design, test);

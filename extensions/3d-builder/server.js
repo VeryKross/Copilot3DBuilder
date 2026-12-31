@@ -13,9 +13,9 @@ import { asChecks } from './viewer/checks.js';
 import { PLAIN, Slicer } from './slicers.js';
 import { HiddenPage } from './hidden.js';
 import { startMovie } from './movie.js';
-import { AI_NOTE, SITES, added, checklist, cleanWords, listing, summaryOf, supportsLine, todo } from './publish.js';
+import { AI_NOTES, SITES, added, checklist, cleanWords, listing, summaryOf, supportsLine, todo } from './publish.js';
 import { needs } from './viewer/needs.js';
-import { makeBlend } from './blend.js';
+import { GET_BLENDER, makeBlend } from './blend.js';
 import { makeVariables } from './variables.js';
 import { filesIn, hasFiles, keepFiles, lastChange, putBack, readsFiles, sameFiles } from './versions.js';
 
@@ -49,9 +49,12 @@ async function writeJson(file, data) {
   await fsp.rename(tmp, file);
 }
 
-// ---------- FreeCAD worker ----------
+// ---------- the programs that build designs ----------
 
 const IDLE = 10 * 60_000;
+/** A design is built by one program, and says which in its design.py: MADE_IN = "blender". Without that it's FreeCAD. */
+const MAKERS = { freecad: 'FreeCAD', blender: 'Blender' };
+const madeIn = (text) => text.match(/^MADE_IN\s*=\s*(["'])(freecad|blender)\1/m)?.[2] ?? 'freecad';
 
 export class Worker {
   pending = new Map();
@@ -59,20 +62,22 @@ export class Worker {
   tail = Promise.resolve();
 
   /** It's closed after this many ms with nothing to do, as a detailed design can fill gigabytes. The next job starts it again. */
-  constructor(idle = IDLE) { this.idle = idle; }
+  constructor(idle = IDLE, maker = 'freecad') { Object.assign(this, { idle, maker }); }
 
   start() {
-    const python = findTools().freecad;
-    if (!python) throw fail(424, "FreeCAD isn't installed. 3D Builder needs it to make shapes.");
-    const proc = this.proc = spawn(python, [path.join(ROOT, 'engine', 'run.py')], {
+    const program = findTools()[this.maker], name = MAKERS[this.maker];
+    if (!program) throw fail(424, this.maker === 'blender' ? `This design is made in Blender. ${GET_BLENDER}` : "FreeCAD isn't installed. 3D Builder needs it to make shapes.");
+    const proc = this.proc = spawn(program, this.maker === 'blender' ? ['-b', '--factory-startup', '--python-exit-code', '1', '-P', path.join(ROOT, 'blender', 'run.py')] : [path.join(ROOT, 'engine', 'run.py')], {
       stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1' }, windowsHide: true });
     let log = '';
     proc.stderr.on('data', (d) => { log = (log + d).slice(-4000); });
     proc.stdin.on('error', () => {});
     this.ready = new Promise((resolve, reject) => {
       createInterface({ input: proc.stdout }).on('line', (line) => {
+        if (!line.startsWith('{"')) return;         // Blender says hello first
         const msg = JSON.parse(line);
         if (msg.ready) return resolve();
+        if (msg.tooOld) { reject(fail(424, `${GET_BLENDER} You have ${msg.tooOld}.`)); return; }
         this.pending.get(msg.id)?.(msg);
         this.pending.delete(msg.id);
       });
@@ -83,8 +88,8 @@ export class Worker {
         for (const done of this.pending.values()) done({ error: why, trace: log });
         this.pending.clear();
       };
-      proc.on('error', (e) => down(`FreeCAD couldn't start: ${e.message}`));
-      proc.on('exit', (code) => down(this.timedOut ? 'That took too long, so it was stopped' : `FreeCAD stopped (code ${code})`));
+      proc.on('error', (e) => down(`${name} couldn't start: ${e.message}`));
+      proc.on('exit', (code) => down(this.timedOut ? 'That took too long, so it was stopped' : `${name} stopped (code ${code})`));
     });
     this.ready.catch(() => {});
   }
@@ -122,10 +127,11 @@ export class Worker {
 /** patience is how long to wait for something that can draw, in ms. */
 export async function startServer({ designs, port = 0, patience = 25_000 }) {
   await fsp.mkdir(designs, { recursive: true });
-  const cad = new Worker();
-  // Slow jobs get their own FreeCAD, so the view and the print plates never queue behind them.
-  const checker = new Worker();
-  const solver = new Worker();
+  // Slow jobs get their own, so the view and the print plates never queue behind them. None starts until it's needed.
+  const crew = (maker) => ({ cad: new Worker(IDLE, maker), checker: new Worker(IDLE, maker) });
+  const crews = { freecad: { ...crew('freecad'), solver: new Worker() }, blender: crew('blender') };
+  /** Have a design's own program do something with it. Sculpting can take a while. */
+  const work = (who, op, { maker, ...src }, more = {}, timeout = 120_000) => crews[maker][who].call(op, { ...src, ...more }, maker === 'blender' ? Math.max(timeout, 15 * 60_000) : timeout);
   const listeners = new Map();   // open viewer -> the name it gave itself
   const tell = (res, event) => res.write(`data: ${JSON.stringify(event)}\n\n`);
   const emit = (event) => { for (const res of listeners.keys()) tell(res, event); };
@@ -175,11 +181,13 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
   const editsOf = (dir) => readJson(path.join(dir, 'edits.json'), []);
   const notesOf = (dir) => readJson(path.join(dir, 'comments.json'), []);
 
-  /** What the engine needs to build a design, or one of its saved versions. */
+  const makerOf = async (dir) => madeIn(await fsp.readFile(path.join(dir, 'design.py'), 'utf8'));
+
+  /** What builds a design, or one of its saved versions, and what that needs. */
   async function source(id, v) {
     const dir = designDir(id);
-    if (!v) return { source: path.join(dir, 'design.py'), values: await valuesOf(dir), edits: await editsOf(dir) };
-    const from = versionDir(dir, v), { files, filesNotSaved } = await versionOf(dir, v), rest = { values: await valuesOf(from), edits: await editsOf(from) };
+    if (!v) return { maker: await makerOf(dir), source: path.join(dir, 'design.py'), values: await valuesOf(dir), edits: await editsOf(dir) };
+    const from = versionDir(dir, v), { files, filesNotSaved } = await versionOf(dir, v), rest = { maker: await makerOf(from), values: await valuesOf(from), edits: await editsOf(from) };
     if (files && !filesNotSaved && Object.keys(files).length) return { source: path.join(from, 'design.py'), ...rest };
     const temp = path.join(dir, `.v${v}.py`);      // beside the design's own files, which are the best there is
     await fsp.copyFile(path.join(from, 'design.py'), temp);
@@ -280,14 +288,14 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
     const settings = await readJson(path.join(designDir(id), 'print.json'), {});
     const using = await slicer(), printer = await printerFor(id, using);
     const src = await source(id, v);
-    const design = await cad.call('parts', src);
+    const design = await work('cad', 'parts', src);
     const chosen = { ...settings.filaments?.[printer.key] };
     for (const [key, name] of Object.entries(chosen)) if (!await using?.has(name)) delete chosen[key];   // deleted or renamed since
     const parts = new Map(design.parts.filter((p) => p.make === 'print')
       .map((p) => [p.id, { id: p.id, name: p.name, color: p.color, filament: chosen[p.id] || chosen['*'] || printer.filament }]));
     const split = byColor ?? splits(settings);
     const spools = Object.fromEntries([...parts.values()].map((p) => [p.id, `${p.color}|${p.filament}`]));
-    const out = await cad.call('export', { ...src, out_dir: folder, name: v ? `${id}-v${v}` : id,
+    const out = await work('cad', 'export', src, { out_dir: folder, name: v ? `${id}-v${v}` : id,
       bed: printer.bed, avoid: printer.avoid || [], reach: printer.reach, tower: printer.tower, formats, spools, split });
     return { using, printer, design, parts, split, out };
   }
@@ -297,14 +305,17 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
   /** A FreeCAD file that keeps working when its sizes are changed there. */
   async function withVariables(id, v) {
     const src = await source(id, v), file = path.join(designDir(id), 'exports', `${stem(id, v)}.FCStd`);
-    const { fixed, tried, skipped } = await makeVariables({ worker: () => new Worker(), src, out: file, said: (done, of) => emit({ type: 'trying', id, done, of }) });
+    const { maker, ...rest } = src;
+    if (maker !== 'freecad') throw fail(422, 'This design is made in Blender, so there\'s no FreeCAD file of it. Its Blender file is the one to carry on with.');
+    const { fixed, tried, skipped } = await makeVariables({ worker: () => new Worker(), src: rest, out: file, said: (done, of) => emit({ type: 'trying', id, done, of }) });
     return { file, tried, skipped, fixed: fixed.map(({ label, why }) => ({ label, why })) };
   }
 
   /** A Blender file with every part set up to carry on with. */
   async function withBlender(id, v) {
     const src = await source(id, v), file = path.join(designDir(id), 'exports', `${stem(id, v)}.blend`);
-    return { file, ...(await makeBlend({ cad: checker, blender: findTools().blender, src, out: file })) };
+    const { maker, ...rest } = src;
+    return { file, ...(await makeBlend({ cad: crews[maker].checker, blender: findTools().blender, src: rest, out: file })) };
   }
 
   /** Have the slicer prepare the plates. saveIn is the folder to keep the project in, if any. */
@@ -358,7 +369,8 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
   /** Words for the listing: what was written for it, or else what the design says about itself. */
   async function wordsOf(id, design, imported) {
     const about = design.description || '';
-    return { title: design.title || titleOf(id), summary: summaryOf(about), description: about, tips: '', tags: [], ai: imported ? '' : AI_NOTE, printed: false, movie: true, ...(await recordOf(id)).words };
+    const { words: saved } = await recordOf(id), note = AI_NOTES[design.madeIn];
+    return { title: design.title || titleOf(id), summary: summaryOf(about), description: about, tips: '', tags: [], ai: imported ? '' : note, printed: false, movie: true, ...saved, ...(Object.values(AI_NOTES).includes(saved?.ai) && { ai: note }) };
   }
 
   const saveWords = async (id, words) => {
@@ -373,7 +385,7 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
   }
 
   async function kitState(id) {
-    const { made } = await recordOf(id), facts = await kitFacts(id, await cad.call('parts', await source(id)));
+    const { made } = await recordOf(id), facts = await kitFacts(id, await work('cad', 'parts', await source(id)));
     const there = made && fs.existsSync(kitDir(id));
     const stale = !!there && !(await marksOf(id)).includes(made.from);
     return { words: facts.words, folder: kitDir(id), made: there ? { at: made.at, files: Object.keys(made.files), kept: made.kept } : null,
@@ -421,7 +433,7 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
   /** Save edited words, and put them in the listing if there is one for this state of the design. */
   async function editWords(id, words) {
     await saveWords(id, words);
-    const { made } = await recordOf(id), design = await cad.call('parts', await source(id));
+    const { made } = await recordOf(id), design = await work('cad', 'parts', await source(id));
     if (made && fs.existsSync(kitDir(id)) && (await marksOf(id)).includes(made.from)) {
       const files = { ...made.files }, kept = (made.kept || []).filter((f) => !f.endsWith('.txt'));
       await writeTexts(id, { ...await kitFacts(id, design), ...made, made: true }, { before: made.files, files, kept });
@@ -438,14 +450,15 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
       const [from] = await marksOf(id, v);
       const files = path.join(tmp, 'files'), images = path.join(tmp, 'images'), extras = path.join(tmp, 'extras');
       for (const dir of [images, extras]) await fsp.mkdir(dir);
-      const { design, printer, split, out } = await plan(id, { v, formats: ['stl', 'step'] }, files);
-      const src = await source(id, v), { title, summary, movie } = (await kitFacts(id, design)).words, notes = [], { ffmpeg } = findTools();
+      const src = await source(id, v);
+      const { design, printer, split, out } = await plan(id, { v, formats: src.maker === 'freecad' ? ['stl', 'step'] : ['stl'] }, files);
+      const { title, summary, movie } = (await kitFacts(id, design)).words, notes = [], { ffmpeg } = findTools();
       const drawKit = (to) => render({ id, v, cover, layout: out.layout, bed: printer.bed.slice(0, 2), words: { title, summary }, film: movie && !!ffmpeg && design.steps.length > 0 }, { images, extras, ffmpeg, notes }, to);
       const to = await viewerFor(viewer);
       const jobs = await Promise.allSettled([   // let them all finish, so none is still writing when the folder is cleared away
         drawKit(to).catch(async (e) => { if (!e.left) throw e; return drawKit(await viewerFor()); }),   // the canvas went away, so start over with another
         toProject(id, { v }, { slice: true, byColor: split, saveIn: files }).catch((e) => { if (!e.status) throw e; notes.push(e.message); return null; }),
-        checker.call('check', { ...src, bed: printer.bed, avoid: printer.avoid || [] }, 300_000),
+        work('checker', 'check', src, { bed: printer.bed, avoid: printer.avoid || [] }, 300_000),
       ]);
       const failed = jobs.find((j) => j.status === 'rejected');
       if (failed) throw failed.reason;
@@ -476,7 +489,7 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
   /** The step-by-step PDF, from the pictures the viewer drew for it. Letter in North America, A4 elsewhere. */
   function makeGuide(design, { title, summary }, dir) {
     const picture = (name) => path.join(dir, `page-${name}.jpg`), { locale } = Intl.DateTimeFormat().resolvedOptions();
-    return checker.call('guide', { out: path.join(dir, 'assembly.pdf'), paper: /-(US|CA|MX)\b/.test(locale) ? 'letter' : 'a4', title, summary, needs: needs(design),
+    return crews.freecad.checker.call('guide', { out: path.join(dir, 'assembly.pdf'), paper: /-(US|CA|MX)\b/.test(locale) ? 'letter' : 'a4', title, summary, needs: needs(design),
       steps: design.steps.map((s, i) => ({ title: s.title, text: s.text, picture: picture(`step-${i + 1}`) })), finished: picture('finished'), parts: picture('parts'), done: picture('done') });
   }
 
@@ -569,25 +582,28 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
     },
     'POST /api/designs': async (body) => {
       const example = body.example && slug(body.example);
-      const from = example ? path.join(EXAMPLES, example, 'design.py') : path.join(ROOT, 'engine', 'starter.py');
+      if (body.tool && !Object.hasOwn(MAKERS, body.tool)) throw fail(400, 'A design is made in "freecad" or "blender"');
+      if (!example && body.tool && !findTools()[body.tool]) throw fail(424, body.tool === 'blender' ? GET_BLENDER : 'FreeCAD isn\'t installed. 3D Builder needs it to make shapes.');
+      const from = example ? path.join(EXAMPLES, example, 'design.py') : path.join(ROOT, body.tool === 'blender' ? 'blender' : 'engine', 'starter.py');
       if (!fs.existsSync(from)) throw fail(404, `There's no example called "${body.example}"`);
       const id = await freeName(body.name || example || 'new-design');
       await fsp.mkdir(path.join(designs, id));
-      await fsp.copyFile(from, path.join(designs, id, 'design.py'));
+      const text = await fsp.readFile(from, 'utf8');
+      await fsp.writeFile(path.join(designs, id, 'design.py'), text.replace(/^BECAUSE = .*$/m, (was) => (body.why && !example ? `BECAUSE = ${JSON.stringify(String(body.why).trim().slice(0, 300))}` : was)));
       emit({ type: 'list', id });
-      return { id, file: path.join(designs, id, 'design.py') };
+      return { id, file: path.join(designs, id, 'design.py'), madeIn: MAKERS[madeIn(text)] };
     },
     'GET /api/designs/:id': async (id) => {
       const dir = designDir(id);
       if ((await versionsOf(dir)).some((m) => m.filesNotSaved)) await locked(id, () => completeVersions(dir));
       return state(id);
     },
-    'GET /api/designs/:id/model': async (id, _, query) => cad.call('build', await source(id, query.get('v'))),
+    'GET /api/designs/:id/model': async (id, _, query) => work('cad', 'build', await source(id, query.get('v'))),
     'PUT /api/designs/:id/values': (id, body) => locked(id, async () => {
       const dir = designDir(id);
       const values = Object.fromEntries(Object.entries(body.values || {}).filter(([k, v]) => /^\w{1,40}$/.test(k) && Number.isFinite(v)));
       // Build first so a size that breaks the model never becomes the saved state.
-      const model = await cad.call('build', { ...(await source(id)), values });
+      const model = await work('cad', 'build', await source(id), { values });
       await writeJson(path.join(dir, 'params.json'), values);
       return { model, dirty: await isDirty(dir, (await versionsOf(dir))[0]) };
     }),
@@ -603,19 +619,40 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
         }
         return clean;
       });
-      const model = await cad.call('build', { ...(await source(id)), edits });
+      const model = await work('cad', 'build', await source(id), { edits });
       await writeJson(path.join(designDir(id), 'edits.json'), edits);
       return { model, state: await state(id) };
     }),
     'POST /api/designs/:id/check': async (id, body) => {
       const { bed, avoid = [] } = await printerFor(id, await slicer()), src = await source(id, body.v);
-      const checks = await checker.call('check', { ...src, bed, avoid }, 300_000), { grips } = await checker.call('parts', src);
+      const checks = await work('checker', 'check', src, { bed, avoid }, 300_000), { grips } = await work('checker', 'parts', src);
       if (!grips.length) return checks;      // most things aren't made to be held
       const hands = await ask('hands', id, { v: body.v }, 120_000).then(({ tried }) => asChecks(tried), (e) => [{ level: 'warn', title: 'It wasn\'t tried in a hand', detail: e.message }]);
       return [...checks, ...hands];
     },
-    'POST /api/designs/:id/stress': async (id, body) => solver.call('stress', {
-      ...(await source(id, body.v)), part: body.part, held: body.held, pushed: body.pushed, kg: Number(body.kg), direction: body.direction || [0, 0, -1] }, 900_000),
+    'POST /api/designs/:id/stress': async (id, body) => {
+      const src = await source(id, body.v);
+      if (src.maker !== 'freecad') throw fail(422, 'Stress tests need a design made in FreeCAD, and this one is made in Blender.');
+      return work('solver', 'stress', src, { part: body.part, held: body.held, pushed: body.pushed, kg: Number(body.kg), direction: body.direction || [0, 0, -1] }, 900_000);
+    },
+    /** Replace a design with one made in the other program. The new one has to build first, and the old one is always kept as a version. */
+    'POST /api/designs/:id/switch': (id, body) => locked(id, async () => {
+      const dir = designDir(id), file = path.resolve(dir, String(body.file || '')), rel = path.relative(dir, file);
+      if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || rel === 'design.py' || !file.endsWith('.py') || !fs.existsSync(file)) throw fail(400, 'Write the new version as a .py file in the design\'s own folder, next to design.py, and give its name');
+      const from = await makerOf(dir), to = madeIn(await fsp.readFile(file, 'utf8'));
+      if (to === from) throw fail(422, `That file is made in ${MAKERS[to]} too. Start it with MADE_IN = "${from === 'freecad' ? 'blender' : 'freecad'}".`);
+      const old = await valuesOf(dir), model = await work('cad', 'build', { maker: to, source: file, values: old, edits: [] });
+      const [last] = await versionsOf(dir);
+      const kept = !last || await isDirty(dir, last) ? await saveVersion(dir, `Before moving to ${MAKERS[to]}`) : last;
+      const edits = await editsOf(dir);
+      await fsp.copyFile(file, path.join(dir, 'design.py'));
+      await writeJson(path.join(dir, 'params.json'), Object.fromEntries(Object.entries(old).filter(([k]) => model.params.some((p) => p.key === k))));
+      await writeJson(path.join(dir, 'edits.json'), []);
+      await fsp.rm(file, { force: true });
+      emit({ type: 'versions', id });
+      emit({ type: 'design', id });
+      return { from: MAKERS[from], to: MAKERS[to], previous: kept.v, handEdits: edits };
+    }),
     'POST /api/designs/:id/versions': (id, body) => locked(id, async () => {
       const meta = await saveVersion(designDir(id), body.note);
       emit({ type: 'versions', id });
@@ -729,9 +766,13 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
     await fsp.writeFile(path.join(dir, file), data);
     const text = (await fsp.readFile(path.join(ROOT, 'engine', `import_${kind}.py`), 'utf8'))
       .replaceAll('__FILE__', file).replaceAll('__TITLE__', titleOf(id));
-    await fsp.writeFile(path.join(dir, 'design.py'), text);
+    const put = (maker) => fsp.writeFile(path.join(dir, 'design.py'), maker === 'blender' ? text.replace('\n\n', '\n\nMADE_IN = "blender"\nBECAUSE = "It came as a detailed mesh, which has no sizes to change."\n\n') : text);
+    const open = async (maker) => { await put(maker); return work('cad', 'build', { maker, source: path.join(dir, 'design.py'), values: {} }, {}, 300_000); };
     try {
-      await cad.call('build', { source: path.join(dir, 'design.py'), values: {} }, 300_000);
+      // FreeCAD would have to simplify a detailed mesh, so Blender takes those as they are. A small one could be a sculpt too.
+      const sculpt = kind === 'mesh' && findTools().blender;
+      if (sculpt && data.length > (ext === '.3mf' ? 4e5 : 2e6)) await open('blender');
+      else if ((await open('freecad')).suits.app === 'blender' && sculpt) await open('blender');
     } catch (e) {
       await fsp.rm(dir, { recursive: true, force: true });   // created moments ago, by this request
       throw fail(422, `That file couldn't be opened. ${e.message}`);
@@ -769,13 +810,13 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
   }
   /** Let Copilot look at its own work. */
   async function picture(id, options = {}) {
-    await cad.call('build', await source(id));   // a mistake in the design is reported from here, in full
+    await work('cad', 'build', await source(id));   // a mistake in the design is reported from here, in full
     const { image } = await ask('picture', id, options), { view = 'iso', section, explode, joints = {} } = options;
     return { file: await savePicture(id, [view, section && `section ${section}`, explode && `explode ${explode}`, ...Object.entries(joints).flat()].filter(Boolean).join(' '), image) };
   }
   /** Let Copilot see how its work sits in a person's hand: where the design says it's held, or at a point it asks about. */
   async function handTest(id, { grip, part, at, fingers, sizes, side = 'right' } = {}) {
-    const model = await cad.call('build', await source(id));
+    const model = await work('cad', 'build', await source(id));
     let grips = model.grips.filter((g) => !grip || g.name.toLowerCase() === grip.toLowerCase());
     if (part || at) {
       if (!part || at?.length !== 3 || !at.every(Number.isFinite)) throw fail(400, 'Give both the part and at, a point [x, y, z] on or inside what\'s gripped');
@@ -899,13 +940,13 @@ export async function startServer({ designs, port = 0, patience = 25_000 }) {
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
   const at = server.address().port;
   origins = [`http://127.0.0.1:${at}`, `http://localhost:${at}`];
-  if (findTools().freecad) cad.start();
+  if (findTools().freecad) crews.freecad.cad.start();
 
   return {
     url: origins[0], designs, picture, handTest, emit,
     /** Run a route directly, as the canvas actions do. */
     call: (key, ...args) => routes[key](...args),
-    close: () => { hidden.close(); clearInterval(updates); watcher.close(); cad.stop(); checker.stop(); solver.stop(); server.closeAllConnections(); server.close(); },
+    close: () => { hidden.close(); clearInterval(updates); watcher.close(); for (const one of Object.values(crews).flatMap(Object.values)) one.stop(); server.closeAllConnections(); server.close(); },
   };
 }
 
