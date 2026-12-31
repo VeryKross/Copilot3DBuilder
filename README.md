@@ -12,7 +12,7 @@ It runs on your own PC inside the GitHub Copilot app. Models are made in FreeCAD
 
 ![Design view: a blue box with its orange lid part open, beside sliders for width, depth, height and wall thickness](docs/images/design.png)
 
-**Sculpt:** creatures and figures are made in Blender, and the parts that have to fit keep their sliders.
+**Sculpt:** creatures and figures are made in Blender, down to their scales and feathers, and the parts that have to fit keep their sliders.
 
 ![Design view: a sculpted owl with feathered chest and folded wings on a brown stand, beside sliders for card width, slot thickness and lean](docs/images/sculpt.png)
 
@@ -244,7 +244,7 @@ This needs Node.js 22.15 or later. `npm install && npm run vendor` refreshes the
 |---|---|
 | `extensions/3d-builder` | The canvas: `extension.mjs`, `server.js`. Slicers: `slicers.js`, `profiles.js`, and `opc.js` for OrcaSlicer's packed profiles. Publish kits: `publish.js` for text, `movie.js` for FFmpeg. Files for other programs: `variables.js` for FreeCAD, `blend.js` for Blender. Drawing without the canvas: `hidden.js` |
 | `extensions/3d-builder/engine` | Building and checking a design, whichever program makes it: `build.py`, `printing.py`, `parts.py`. FreeCAD's side: `shapes.py`, `kit.py`, `edits.py`, stress, the assembly PDF, and `variables.py` for files with variables |
-| `extensions/3d-builder/blender` | Blender's side: its own `shapes.py`, `kit.py` and `edits.py`, and `make.py` with `check.py` for Blender files |
+| `extensions/3d-builder/blender` | Blender's side: its own `shapes.py`, `kit.py` and `edits.py`, `scales.py` for scaly skin, and `make.py` with `check.py` for Blender files |
 | `extensions/3d-builder/viewer` | Browser side |
 | `extensions/3d-builder/examples` | Example designs |
 | `skills/3d-builder` | What Copilot is taught, including the design references for [FreeCAD](skills/3d-builder/kit.md) and [Blender](skills/3d-builder/blender-kit.md) |

@@ -40,18 +40,40 @@ def build(p):
 | `.limb(path, radii)` | A rounded limb through points, with a radius at each: legs, tails, horns, brows, toes, lips |
 | `.add(solid)` | Any closed shape, such as a `strand`, `skin`, `tube` or `box` |
 | `.carve(solid)` | Takes a shape away |
-| `.texture(raised)` | Raises the surface by `raised(x, y, z)` mm: scales, fur, feathers, bark. The function gets arrays |
+| `.texture(raised)` | Raises the surface by `raised(x, y, z)` mm: fur, feathers, bark. The function gets arrays |
+| `.scales(lie, width)` | Covers it in overlapping scales, for dragons, lizards, snakes and fish. See below |
 | `.soften(times)` | Takes the edge off everything |
 | `.hollow(wall)` | Leaves only a wall this thick. Carve a way in afterwards |
 | `.merge(other, blend)` | Another `Sculpt` over the same space, for parts like wings that shouldn't melt into the body |
 | `.flat(z)` | Cuts it off flat, so it stands. Do this last |
-| `.solid()` | The finished shape. Loose bits are left out |
+| `.solid()` | The finished shape. Loose bits are left out, and areas that don't need them get fewer triangles. A large one can take a minute |
 
 `ball`, `limb` and `add` also take:
 
 - `blend`: how many mm it flows into what's there. 5 to 8 for a neck into a body, 1 to 3 for a leg, 0.2 to 0.6 for an eye or a claw.
 - `cut=True`: carve instead of add. Good for eye sockets, mouths, nostrils and pupils.
 - `mirror=True`: the same again on the other side of x = 0. Model animals facing -Y, centred on x = 0, and give the +X side.
+
+### Scales
+
+Give `.scales()` the same paths and radii you gave `.limb()`, each running from the head or shoulder outwards. Scales then lie along the body, down each leg and out to the tip of the tail, in rows that stay even:
+
+```python
+SPINE = [(0, -34, 11, 6), (0, -10, 13, 11), (0, 8, 13, 11), (14, 38, 7, 5), (40, 40, 4, 1.6)]      # x, y, z, radius
+LEG = [(6, -14, 12, 6), (17, -17, 13, 4.5), (20, -21, 3, 3.5)]
+
+for path in (SPINE, LEG):
+    s.limb([q[:3] for q in path], [q[3] for q in path], blend=3)
+s.scales([SPINE, LEG], width=lambda x, y, z: np.interp(y, [-34, 0, 40], [2.6, 4.5, 2.2]), where=lambda x, y, z: z > 5)
+```
+
+- `lie`: those paths, one direction such as `(0, 1, 0)`, or a function that gives three arrays. Tips point that way.
+- `width`: mm across. Make them smaller on the face, hands and tail. They look crisp with a `detail` of a fifteenth of their width, so 4 mm scales want 0.27, and ragged above a tenth. Above a fifth they're refused.
+- `raised`: mm they stand up, a fifth of the width if left out. 0.4 to 1.2 prints well.
+- `where`: 1 for full scales and 0 for bare skin, with anything between to fade. Leave the belly, eyes, lips and palms bare.
+- `keel`: the ridge down the middle. 0 for smooth, fish-like scales.
+
+`width`, `raised` and `where` can be numbers or functions of x, y, z. Add scales after the big forms and before eyes, claws, horns and spines, so those stay smooth. Give wings or a head their own `Sculpt` and `.scales()`, then join them with `.merge()` or `.add()`.
 
 Shapes to add:
 
@@ -68,7 +90,7 @@ Shapes to add:
 
 1. **Pose first, at `detail=1`.** Body, head, limbs and tail as a few balls and limbs. Look from the front, side and back, and fix the proportions before adding anything small.
 2. **Then the big forms:** brow, muzzle, shoulders, folded wings. Work out where the surface is, as `side()` does in `card-owl`, so that what you add sits on it and not above or inside it.
-3. **Then texture and small features,** at the final detail. Relief under 0.4 mm disappears in print. Eyes need a socket, a ball and a pupil to look alive.
+3. **Then scales or texture, then small features,** at the final detail. Relief under 0.4 mm disappears in print. Eyes need a socket, a ball and a pupil to look alive.
 4. **Look closely** after each stage. The picture finds what checks can't: a stare that's off, a limb that floats, a horn that should be a brow.
 
 **To print without supports:** sit it on a broad flat base with `.flat()`, run tails and hanging tips back into the body or down to the base, and give chins, beaks and wings a slope of 45 degrees underneath. Keep anything thin at least 1.2 mm across.

@@ -68,6 +68,71 @@ test('holes and posts can be added to a sculpt by hand, but its faces can\'t be 
   assert.equal(JSON.parse(fs.readFileSync(at('bean', 'edits.json'), 'utf8'))[0].op, 'post', 'what was there stays');
 });
 
+const corners = ({ mesh }) => {
+  const floats = (b) => new Float32Array(new Uint8Array(Buffer.from(b, 'base64')).buffer), pos = floats(mesh.pos), idx = new Uint32Array(new Uint8Array(Buffer.from(mesh.idx, 'base64')).buffer), out = [];
+  for (let i = 0; i < idx.length; i += 3) out.push([0, 1, 2].map((k) => [...pos.subarray(idx[i + k] * 3, idx[i + k] * 3 + 3)]));
+  return out;
+};
+const facing = ([a, b, c]) => {                    // which way a triangle faces, as long as its area
+  const [u, v] = [b, c].map((p) => p.map((x, i) => x - a[i]));
+  return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]].map((x) => x / 2);
+};
+const middle = (t) => [0, 1, 2].map((i) => (t[0][i] + t[1][i] + t[2][i]) / 3);
+
+test('a smooth sculpt has no nicks in it, and a hollow one is closed however low it\'s cut', both, async () => {
+  make('smooth', `PARAMS = []
+def shell(z):
+    return Sculpt((-24, -24, -24), (24, 24, 24), 0.4).ball((0, 0, 0), 20).hollow(1.2).carve(box(-30, -30, 8, 30, 30, 30)).flat(z).solid()
+def build(p):
+    rod = Sculpt((-30, -12, -30), (30, 12, 30), 0.3).add(tube([(-22, 0, -14), (22, 0, 14)], 7), 0).solid()
+    return Design(parts=[Part("rod", "Rod", rod)] + [Part(f"s{i}", f"Shell {i}", shell(z).moved(x=60 * i + 60)) for i, z in enumerate((-15, -12, -19.4))])`);
+  const { parts } = await model('smooth'), way = [22, 14].map((x) => x / Math.hypot(22, 14));
+  let off = 0, all = 0;
+  for (const t of corners(parts[0])) {
+    const [x, y, z] = middle(t), along = x * way[0] + z * way[1], out = [x - along * way[0], y, z - along * way[1]], n = facing(t), area = Math.hypot(...n);
+    if (Math.abs(along) > 24) continue;             // its ends
+    all += area;
+    if (n.reduce((s, v, i) => s + v * out[i], 0) < Math.cos(Math.PI / 12) * area * Math.hypot(...out)) off += area;
+  }
+  assert.ok(all > 1900 && off / all < 0.001, `${(off / all * 100).toFixed(3)}% of it faces more than 15 degrees away from where it should`);
+  assert.ok(corners(parts[0]).length < 15000, 'and it has no more triangles than it needs');
+  assert.deepEqual([-15, -12, -19.4].map((z, i) => Math.abs(parts[i + 1].bbox[0][2] - z) < 1e-4), [true, true, true], 'it stands exactly where it was cut');
+  assert.equal((await check('smooth'))['Solid, watertight parts'].detail, '');
+});
+
+test('scales overlap the way they\'re told, follow a body, and leave bare skin alone', both, async () => {
+  make('scaly', `PARAMS = []
+def egg():
+    return Sculpt((-15, -15, -15), (15, 15, 15), 0.4).ball((0, 0, 0), 12)
+SPINE = [(-20, 0, 0, 7), (0, 0, 0, 7), (8, 8, 0, 6), (8, 24, 0, 4)]
+def build(p):
+    eel = Sculpt((-30, -12, -12), (20, 32, 12), 0.4).limb([q[:3] for q in SPINE], [q[3] for q in SPINE])
+    return Design(parts=[Part(f"p{i}", f"P{i}", s.solid().moved(z=40 * i)) for i, s in enumerate((
+        egg().scales((0, 0, -1), 4, where=lambda x, y, z: z < 4), egg().scales((0, 0, 1), 4), eel.scales([SPINE], lambda x, y, z: np.interp(y, [0, 24], [4, 2.6]))))])`);
+  const { parts } = await model('scaly');
+  assert.equal((await check('scaly'))['Solid, watertight parts'].detail, '');
+  // A scale rises gently and then drops off at its tip, so its steep faces look the way it points.
+  const steep = (part, up, near) => {
+    let ahead = 0, behind = 0;
+    for (const t of corners(part)) {
+      const n = facing(t), area = Math.hypot(...n), at = middle(t), lean = near(at) ? n.reduce((s, v, i) => s + v * up(at)[i], 0) / area : 0;
+      if (lean > 0.5) ahead += area; else if (lean < -0.5) behind += area;
+    }
+    return [ahead, behind];
+  };
+  const [down, back] = steep(parts[0], () => [0, 0, -1], ([, , z]) => Math.abs(z) < 3), [up, under] = steep(parts[1], () => [0, 0, 1], ([, , z]) => Math.abs(z - 40) < 3);
+  assert.ok(down > 15 && down > 1.6 * back, `${down} mm\u00b2 looks down, and ${back} up`);
+  assert.ok(up > 15 && up > 1.6 * under, `${up} mm\u00b2 looks up, and ${under} down`);
+  for (const [i, way, near] of [[2, [1, 0, 0], ([x]) => x > -18 && x < -4], [2, [0, 1, 0], ([, y]) => y > 13 && y < 22]]) {
+    const [ahead, behind] = steep(parts[i], () => way, near);
+    assert.ok(ahead > 10 && ahead > 1.6 * behind, `along the body, ${ahead} mm\u00b2 looks towards the tail and ${behind} towards the head`);
+  }
+  const bare = corners(parts[0]).flat().filter(([, , z]) => z > 7).map((q) => Math.hypot(...q));
+  assert.ok(Math.max(...bare) < 12.05 && Math.min(...bare) > 11.9, 'skin without scales stays as it was');
+  make('scaly', 'PARAMS = []\ndef build(p):\n    return Design(parts=[Part("a", "A", Sculpt((-15, -15, -15), (15, 15, 15), 0.8).ball((0, 0, 0), 12).scales((0, 0, 1), 2).solid())])');
+  await refused(model('scaly'), 422, /Scales 2\.0 mm wide need a finer sculpt: a detail of 0\.33 or less/);
+});
+
 test('its files are right, and those that need FreeCAD say so', both, async () => {
   make('files', 'PARAMS = []\ndef build(p):\n    return Design(parts=[Part("a", "Ball", Sculpt((-14, -14, -2), (14, 14, 26), 1).ball((0, 0, 12), 11).flat(3).solid(), print_rot=((1, 0, 0), 180))])');
   const [size, made] = [(await model('files')).parts[0].print.size, await app.call('POST /api/designs/:id/export', 'files', { formats: ['stl', '3mf', 'blend'] })];

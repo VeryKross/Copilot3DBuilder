@@ -17,7 +17,8 @@ import openvdb as vdb
 from mathutils import Vector, geometry
 
 from parts import Design, Grip, Joint, Load, Param, Part, Step, Supply, palette as _palette  # noqa: F401
-from shapes import CREASE, Solid, combine, corners_of, creased, discard, from_object, trimmed, volume, weld, pieces as _pieces
+from scales import cover as _cover
+from shapes import CREASE, Solid, closed, combine, corners_of, creased, crossings, discard, from_object, solids, to_object, tree_of, trimmed, volume, weld, pieces as _pieces
 
 FINE = 0.02            # mm that a flat facet may stray from the curve it stands for
 HERE = None            # folder of the design being built; set by build.load
@@ -399,6 +400,20 @@ class Sculpt:
                 part[near] -= np.broadcast_to(raised(x, y, z), part.shape)[near]
         return self
 
+    def scales(self, lie, width=4, raised=None, where=None, keel=0.35, seed=1):
+        """Cover the surface in overlapping scales, in rows that stay even from head to tail.
+
+        lie     which way their tips point: a direction, or paths through the body, limbs and tail with a radius at each point, as limb() takes
+        width   how wide each is, in mm
+        raised  how far they stand up, in mm. Without it, a fifth of their width
+        where   how much of a scale there is at x, y, z: 1 for all of it, and 0 for bare skin
+        keel    the ridge down the middle. 0 leaves it out, as on a fish
+
+        width, raised and where can be functions of x, y, z, as in texture(), and lie one that gives three directions.
+        """
+        self.a -= _cover(self, lie, width, raised, where, keel, seed)
+        return self
+
     def soften(self, times=1):
         """Take the edge off everything, by about one grid step a time."""
         for _ in range(times):
@@ -419,8 +434,8 @@ class Sculpt:
         np.maximum(self.a, -(self.a + wall), out=self.a)
         return self
 
-    def solid(self, smoothness=0.02):
-        """The finished shape. Loose bits are left out. smoothness lets flat areas use fewer triangles, and 0 keeps every one."""
+    def solid(self, smoothness=0.01):
+        """The finished shape. Loose bits are left out. Areas that don't need them get fewer triangles, which moves the surface by about smoothness mm at most, or three times that if there would be over a million. 0 keeps every one."""
         edge = 3 * self.step
         for go in range(8):
             for end in (0, -1):
@@ -428,10 +443,15 @@ class Sculpt:
                     np.moveaxis(self.a, axis, 0)[end] = edge
             grid = vdb.FloatGrid(edge)
             grid.copyFromArray(np.clip(self.a, -edge, edge))
-            p, t, q = grid.convertToPolygons(0.0, smoothness)
+            p, t, q = grid.convertToPolygons(0.0, 0.0)
             if not len(t) + len(q):
                 raise ValueError("There's nothing in this sculpt")
             s = Solid(p * self.step + self.low, np.vstack([t, q[:, [0, 1, 2]], q[:, [0, 2, 3]]]))
+            if hasattr(self, "floor"):                      # exactly flat, so it sits on the bed. Of points above each other only the lowest moves, or they'd meet
+                low = np.flatnonzero(np.abs(s.points[:, 2] - self.floor) < 0.6 * self.step)
+                low = low[np.argsort(s.points[low, 2], kind="stable")]
+                low = low[np.unique(np.floor(p[low, 0]) * self.count[1] + np.floor(p[low, 1]), return_index=True)[1]]
+                s.points[low, 2] = self.floor
             # Points in the same place become one in an STL. If that would leave an edge with four sides, a bead of clay makes it a proper join.
             spot, w = weld(s)
             ends = np.sort(np.concatenate([w[:, [0, 1]], w[:, [1, 2]], w[:, [2, 0]]]).astype("i8"), axis=1)
@@ -444,9 +464,6 @@ class Sculpt:
                 self.ball(m, (1.6 + 0.5 * go) * self.step, 0.3)
             if hasattr(self, "floor"):
                 self.flat(self.floor)
-        if hasattr(self, "floor"):                          # exactly flat, so it sits on the bed
-            low = np.abs(s.points[:, 2] - self.floor) < self.step * 0.6
-            s.points[low, 2] = self.floor
         if volume(s) < 0:
             s = Solid(s.points, s.tris[:, ::-1])
         root = _pieces(s.tris, len(s.points))
@@ -454,7 +471,42 @@ class Sculpt:
         held = np.bincount(root[s.tris[:, 0]], np.einsum("ij,ij->i", a, np.cross(b, c)), len(s.points))
         keep = root[s.tris[:, 0]] == held.argmax()
         keep |= held[root[s.tris[:, 0]]] < 0                 # hollows stay
-        return _tidied(Solid(s.points, s.tris[keep], None, [{"kind": "Mesh", "sculpt": True}]))
+        s = _tidied(Solid(s.points, s.tris[keep], None, [{"kind": "Mesh", "sculpt": True}]))
+        return _lighter(s, smoothness, getattr(self, "floor", None)) if smoothness > 0 else s
+
+
+def _lighter(s, stray, floor, many=1_000_000):
+    """The same surface with as few triangles as it takes to stay within stray mm, nearly everywhere."""
+    spots = s.points[::max(1, len(s.points) // 20_000)].tolist()
+
+    def fewer(now, share):
+        for nudge in (1, 1.03, 0.97, 1.06):                 # now and then the finest tips fold shut, and a little more or less helps
+            ob = to_object(now)
+            bpy.context.scene.collection.objects.link(ob)
+            ob.modifiers.new("lighter", "DECIMATE").ratio = share * nudge
+            q = from_object(ob)
+            discard(ob)
+            if floor is not None:
+                q.points[q.points[:, 2] < floor + 0.01, 2] = floor
+            q = trimmed(Solid(q.points, q.tris, None, s.kinds))
+            if closed(q) and solids(q) == solids(s) and crossings(q) <= len(q.tris) // 100_000:
+                tree = tree_of(q)
+                return q, np.percentile([tree.find_nearest(p)[3] for p in spots], 99)
+        return now, math.inf
+    now = s
+    if len(s.tris) > 1.5 * many:                            # a large one goes there in one go, as every step takes a while
+        q, far = fewer(s, many / len(s.tris))
+        if far <= 3 * stray:
+            now = q
+            if far > stray:
+                return now
+    for share in (0.6, 0.8):
+        while len(now.tris) > 1000:
+            q, far = fewer(now, share)
+            if far > (3 * stray if len(now.tris) > 1.5 * many else stray):
+                break
+            now = q
+    return now
 
 
 # ---------- keeping slow work ----------
@@ -474,8 +526,8 @@ def kept(make):
     def call(*args, **kw):
         if HERE is None:
             return make(*args, **kw)
-        with open(__file__, "rb") as f:
-            mark = hashlib.sha1(repr((f.read(), _trace(make, set()), [_mark(v) for v in args], [(k, _mark(kw[k])) for k in sorted(kw)])).encode()).hexdigest()[:20]
+        with open(__file__, "rb") as f, open(_cover.__code__.co_filename, "rb") as g:
+            mark = hashlib.sha1(repr((f.read(), g.read(), _trace(make, set()), [_mark(v) for v in args], [(k, _mark(kw[k])) for k in sorted(kw)])).encode()).hexdigest()[:20]
         if mark in _at_hand:
             return _at_hand[mark]
         folder = os.path.join(HERE, ".kept")
