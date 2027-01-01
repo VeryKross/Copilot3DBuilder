@@ -437,33 +437,21 @@ class Sculpt:
     def solid(self, smoothness=0.01):
         """The finished shape. Loose bits are left out. Areas that don't need them get fewer triangles, which moves the surface by about smoothness mm at most, or three times that if there would be over a million. 0 keeps every one."""
         edge = 3 * self.step
-        for go in range(8):
-            for end in (0, -1):
-                for axis in range(3):
-                    np.moveaxis(self.a, axis, 0)[end] = edge
-            grid = vdb.FloatGrid(edge)
-            grid.copyFromArray(np.clip(self.a, -edge, edge))
-            p, t, q = grid.convertToPolygons(0.0, 0.0)
-            if not len(t) + len(q):
-                raise ValueError("There's nothing in this sculpt")
-            s = Solid(p * self.step + self.low, np.vstack([t, q[:, [0, 1, 2]], q[:, [0, 2, 3]]]))
-            if hasattr(self, "floor"):                      # exactly flat, so it sits on the bed. Of points above each other only the lowest moves, or they'd meet
-                low = np.flatnonzero(np.abs(s.points[:, 2] - self.floor) < 0.6 * self.step)
-                low = low[np.argsort(s.points[low, 2], kind="stable")]
-                low = low[np.unique(np.floor(p[low, 0]) * self.count[1] + np.floor(p[low, 1]), return_index=True)[1]]
-                s.points[low, 2] = self.floor
-            # Points in the same place become one in an STL. If that would leave an edge with four sides, a bead of clay makes it a proper join.
-            spot, w = weld(s)
-            ends = np.sort(np.concatenate([w[:, [0, 1]], w[:, [1, 2]], w[:, [2, 0]]]).astype("i8"), axis=1)
-            n = len(spot)
-            key, seen = np.unique(ends[:, 0] * n + ends[:, 1], return_counts=True)
-            key = key[(seen != 2) & (key // n != key % n)]
-            if not len(key):
-                break
-            for m in (spot[key // n] + spot[key % n]) / 2:
-                self.ball(m, (1.6 + 0.5 * go) * self.step, 0.3)
-            if hasattr(self, "floor"):
-                self.flat(self.floor)
+        for end in (0, -1):
+            for axis in range(3):
+                np.moveaxis(self.a, axis, 0)[end] = edge
+        grid = vdb.FloatGrid(edge)
+        grid.copyFromArray(np.clip(self.a, -edge, edge))
+        p, t, q = grid.convertToPolygons(0.0, 0.0)
+        if not len(t) + len(q):
+            raise ValueError("There's nothing in this sculpt")
+        s = Solid(p * self.step + self.low, np.vstack([t, q[:, [0, 1, 2]], q[:, [0, 2, 3]]]))
+        if hasattr(self, "floor"):                          # exactly flat, so it sits on the bed. Of points above each other only the lowest moves, or they'd meet
+            low = np.flatnonzero(np.abs(s.points[:, 2] - self.floor) < 0.6 * self.step)
+            low = low[np.argsort(s.points[low, 2], kind="stable")]
+            low = low[np.unique(np.floor(p[low, 0]) * self.count[1] + np.floor(p[low, 1]), return_index=True)[1]]
+            s.points[low, 2] = self.floor
+        s = _parted(s)
         if volume(s) < 0:
             s = Solid(s.points, s.tris[:, ::-1])
         root = _pieces(s.tris, len(s.points))
@@ -473,6 +461,64 @@ class Sculpt:
         keep |= held[root[s.tris[:, 0]]] < 0                 # hollows stay
         s = _tidied(Solid(s.points, s.tris[keep], None, [{"kind": "Mesh", "sculpt": True}]))
         return _lighter(s, smoothness, getattr(self, "floor", None)) if smoothness > 0 else s
+
+
+def _parted(s, hair=0.01):
+    """The same surface with every edge between just two triangles, as an STL needs.
+
+    Where two bits of it only touch along an edge, the middle of that edge opens by a hair. Nothing is added, so a gap that was carved stays as wide as it was.
+    """
+    points, tris = weld(s)
+    tris = tris[(tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) & (tris[:, 2] != tris[:, 0])]
+    ends = np.sort(np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]]).astype("i8"), axis=1) @ [len(points), 1]
+    order = np.argsort(ends, kind="stable")
+    key, start, sides = np.unique(ends[order], return_index=True, return_counts=True)
+    bad = np.flatnonzero(sides > 2)
+    if not len(bad):
+        return Solid(points, tris)
+    at = {divmod(int(key[i]), len(points)): [int(k) % len(tris) for k in order[start[i]:start[i] + sides[i]]] for i in bad}
+    face, leaves = {k: tris[k].tolist() for around in at.values() for k in around}, {}
+    for k, c in face.items():                               # two triangles lying face to face have nothing between them, so they can go
+        leaves.setdefault(frozenset(c), []).append(k)
+    leaves = [k for both in leaves.values() for k in both[:len(both) // 2 * 2]]
+    if leaves:
+        return _parted(Solid(points, np.delete(tris, leaves, axis=0)), hair)
+    points, gone = list(points), set()
+    edges = {}                                              # the touching edges that each of those triangles has
+    for e, around in at.items():
+        for k in around:
+            edges.setdefault(k, []).append(e)
+    fresh = len(tris)
+    for (u, v), around in at.items():
+        way = unit(points[v] - points[u])
+        x = _frame(way)[0]
+        y = np.cross(way, x)
+        turn = []
+        for k in around:
+            c = face[k]
+            w = next(q for q in c if q not in (u, v))
+            out = points[w] - points[u]
+            turn.append((math.atan2(out @ y, out @ x), c[(c.index(u) + 1) % 3] == v, k))      # its angle round the edge, and whether the clay is on the near side of it
+        turn.sort()
+        first = int(np.argmin(np.cumsum([-1 if q[1] else 1 for q in turn]))) + 1      # from here round, clay always starts before it ends
+        opened = []
+        for angle, closes, k in turn[first:] + [(a + 2 * math.pi, c, k) for a, c, k in turn[:first]]:
+            if not closes or not opened:
+                opened.append((angle, k))
+                continue
+            from_, other = opened.pop()                     # these two have the same clay between them
+            middle = (from_ + angle) / 2
+            points.append((points[u] + points[v]) / 2 + (x * math.cos(middle) + y * math.sin(middle)) * hair * (1 + len(opened)))
+            for f in (k, other):
+                c = face[f]
+                gone.add(f)
+                for swap, stays in ((u, v), (v, u)):        # half of it at each end of the edge
+                    face[fresh] = [len(points) - 1 if q == swap else q for q in c]
+                    edges[fresh] = [e for e in edges[f] if e != (u, v) and stays in e]
+                    for e in edges[fresh]:
+                        at[e][at[e].index(f)] = fresh
+                    fresh += 1
+    return Solid(np.array(points), np.vstack([tris[np.setdiff1d(np.arange(len(tris)), list(gone))], [c for k, c in face.items() if k >= len(tris) and k not in gone]]))
 
 
 def _lighter(s, stray, floor, many=1_000_000):

@@ -100,6 +100,26 @@ def build(p):
   assert.equal((await check('smooth'))['Solid, watertight parts'].detail, '');
 });
 
+test('a gap that\'s carved stays open, even where the clay only just reaches it', both, async () => {
+  make('gaps', `from shapes import closed
+PARAMS = []
+def grazed(reach):
+    return Sculpt((-18, -18, -7), (18, 18, 7), 0.25).add(ring((0, 0, 0), (0, 0, 1), 13 - reach, 4), 0).carve(ball((0, 0, 0), 9)).solid()
+def crumbs(seed):
+    s = Sculpt((-5, -5, -5), (5, 5, 5), 0.5)
+    s.a[3:-3, 3:-3, 3:-3] = np.random.default_rng(seed).choice([-0.4, 0, 0.4], s.a[3:-3, 3:-3, 3:-3].shape, p=[0.5, 0.2, 0.3])
+    return s.solid(0)
+def build(p):
+    assert all(closed(crumbs(i)) for i in range(6)), "bits that only touch along an edge aren't closed"
+    return Design(parts=[Part(f"r{i}", f"Ring {i}", grazed(r).moved(x=50 * i)) for i, r in enumerate((0.05, 0.1, 0.2))])`);
+  const { parts } = await model('gaps');
+  parts.forEach((part, i) => {
+    const nearest = Math.min(...corners(part).flat().map(([x, y, z]) => Math.hypot(x - 50 * i, y, z)));
+    assert.ok(nearest > 8.95, `something is ${(9 - nearest).toFixed(2)} mm into what was carved`);
+  });
+  assert.equal((await check('gaps'))['Solid, watertight parts'].detail, '');
+});
+
 test('scales overlap the way they\'re told, follow a body, and leave bare skin alone', both, async () => {
   make('scaly', `PARAMS = []
 def egg():
